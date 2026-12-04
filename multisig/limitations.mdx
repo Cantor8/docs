@@ -1,0 +1,47 @@
+---
+title: "Limitations"
+description: "What the beta covers, what it does not yet, and what to plan for."
+icon: "triangle-exclamation"
+---
+
+## Availability
+
+Multisig is in **beta**. It is deployed and tested inside Cantor8 first. Enterprise customers get access after that phase, through the new Enterprise Wallet application and the SDKs.
+
+- The current Enterprise Wallet application has its own multisig implementation, which these pages do not describe. The application that replaces it is built on the Enterprise Wallet SDK and uses the multisig described here. All existing parties, multisig parties included, will be migrated to the new application once it is ready.
+- Both SDKs are pre-1.0. A release can change the API or the shape of stored rows. Pin the versions on the [introduction](/multisig/introduction#versions-used) and plan a migration when you upgrade.
+- Contact [integrations@cantor8.io](mailto:integrations@cantor8.io) to join the beta.
+
+## Not supported yet
+
+These are known gaps at the pinned versions. Each is a candidate for a later release.
+
+**Parties and owners**
+
+- Internal parties and other multisig parties cannot be owners.
+- Owners must sign with Ed25519 root keys. A party with a signing key of another kind is refused.
+- A party created outside the SDK can be changed only if it is in the SDK's shape: its namespace holds no other party, and its signing keys are its owners' root keys, each once. The SDK does not repair parties.
+- Creating a party across wallets, with the topology generated on one participant and signed in another wallet, is not in the Enterprise Wallet SDK. Create the party at its home and adopt it elsewhere.
+- Canton protocol version 31, introduced with Canton 3.7, is not supported by the multisig SDK.
+
+**Transactions**
+
+- There is no proposer-side cancel of a proposal. An owner rejects it instead.
+- An owner's rejection removes its signature and can block the threshold. It cannot stop someone who gathered enough signatures elsewhere from executing the prepared transaction.
+- Merge and split of holdings on a remote party are refused. Call them at the party's home.
+- Remote internal parties are not supported. Their calls go to the home directly.
+
+**Operations**
+
+- The multisig SDK ships in-memory stores only. A persistent store is your application's, following the [storage contract](/multisig/multisig-sdk/storage).
+- The SDK sends no notifications and runs no worker loops. Your application pushes notifications, or reacts to the Enterprise Wallet SDK's events, and runs the streams.
+- The ownership index is complete only after its first snapshot finished. Until then, `multisigPartiesOf` lists only the parties this application's store submitted.
+- A wallet keeps no log of what its held keys signed for remote parties. The home's logs are the system of record.
+- The interconnect's Admin API lookup takes a party's first host as its home. A party created with another node first, or whose first host changed since, needs a lookup of your own.
+- A hosting change reaches a wallet within the interconnect's cache time, one hour by default.
+- The interconnect API accepts any valid token for any call. Authorization finer than that is for the deployment to add.
+
+**Security**
+
+- Transport security between wallets, such as TLS, mTLS, and allow-lists, is the deployment's.
+- Private keys are stored in the wallet store as seed bytes. Encrypt them at rest.

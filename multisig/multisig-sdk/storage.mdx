@@ -1,0 +1,206 @@
+---
+title: "Storage"
+description: "The three stores your application provides for multisig, the contract a persistent implementation must satisfy, and a PostgreSQL recipe."
+icon: "database"
+---
+
+The multisig SDK keeps no database of its own. Your application provides three stores and backs them with its database. The SDK ships in-memory versions for tests and local runs. Everything in them is lost on restart.
+
+<Info>
+  The Enterprise Wallet SDK uses the same three stores: your application builds the multisig SDK with them and passes it to the wallet. They are separate from the wallet store.
+</Info>
+
+| Store | Trait | Holds | Keyed by |
+| --- | --- | --- | --- |
+| Proposal store | `ProposalStore` | Proposals and the owners' signatures until submitted | Proposal id |
+| Transaction store | `TransactionStore` | Multisig transactions and signatures until your application drops them | Transaction id, the hex of its hash |
+| Ownership store | `OwnershipStore` | Every decentralized namespace on the synchronizer with its owners | Namespace |
+
+The stores hold no keys. The throwaway key is never stored, and owners sign where their keys are. They do hold owners' signatures, so the application operator can always see who signed what.
+
+## Why the store is the contract
+
+The SDK takes no in-process locks. Every read-modify-write runs inside the store's atomic modify call, and the row is the lock. This is what lets several SDK instances share one store. It also means a persistent implementation must give the SDK exactly the guarantees below, whatever database it uses.
+
+## Proposal store
+
+```scala
+trait ProposalStore:
+  def getProposal(id: String): IO[Option[Proposal]]
+  def listProposals(owner: String, filter: ProposalFilter, since: Option[Instant], limit: Option[Int]): IO[List[Proposal]]
+  def listProposalsOfParty(partyId: String): IO[List[Proposal]]
+  def modifyProposal(id: String)(f: Option[Proposal] => Either[MultisigError, Proposal]): IO[Proposal]
+```
+
+<AccordionGroup>
+  <Accordion title="modifyProposal: atomic read, change, write">
+    Reads the proposal, runs `f` on it, and writes the result as one atomic step, so two calls on the same id cannot overwrite each other. When `f` returns an error, the store is left as it was and the error is raised.
+
+    In PostgreSQL this is one transaction: take an advisory lock on the id first, then `SELECT`, run `f`, then `INSERT` or `UPDATE`, and replace the approver rows. `SELECT ... FOR UPDATE` alone does not lock a row that does not exist yet, which is why the advisory lock comes first.
+  </Accordion>
+
+  <Accordion title="Two uniqueness rules the write must enforce">
+    The write must refuse, with `MultisigError.Conflict` and the store unchanged, a proposal that would make the store hold:
+
+    1. Two creations with the same `ownersKey` that are `Open` or `Submitting`.
+    2. Two changes of the same `partyId` that are `Open` or `Submitting`.
+
+    `ownersKey` is the hash of the owners' sorted namespaces. The error's `conflictsWith` may be empty, since a unique violation does not name the other row; the SDK fills it in. These rules are what keep two concurrent proposals from both being stored, on one instance or several.
+  </Accordion>
+
+  <Accordion title="listProposals: by approver, by time">
+    Returns the proposals that list `owner` (a namespace) among their approvers: the owners of a creation; the current, added, and removed owners of a change. Only those the filter admits: `Pending` (open or submitting), `Unsubmitted` (anything but submitted), or `All`. Rows with `updatedAt >= since`, ordered by `(updatedAt, id)`, at most `limit`. Without `since`, all of them, oldest first.
+
+    In PostgreSQL, keep one row per approver beside the proposal, with the proposal's `updated_at` and `state_kind` copied in, indexed on `(owner, updated_at)`.
+  </Accordion>
+
+  <Accordion title="listProposalsOfParty">
+    Every proposal of the party: its creation and its every change, whoever the owners were. Index the party id.
+  </Accordion>
+
+  <Accordion title="Replaced rows and history">
+    A rejected or failed proposal is replaced under its id when the same party or change is proposed again. An application that keeps history archives the old row inside `modifyProposal`.
+  </Accordion>
+</AccordionGroup>
+
+## Transaction store
+
+```scala
+trait TransactionStore:
+  def getTransaction(id: String): IO[Option[MultisigTransaction]]
+  def listTransactions(owner: String, includeDone: Boolean, since: Option[Instant], limit: Option[Int]): IO[List[MultisigTransaction]]
+  def listTransactionsOfParty(partyId: String, includeDone: Boolean, since: Option[Instant], limit: Option[Int]): IO[List[MultisigTransaction]]
+  def modifyTransaction(id: String)(f: Option[MultisigTransaction] => Either[MultisigError, MultisigTransaction]): IO[MultisigTransaction]
+```
+
+The same shape as the proposal store, by transaction id. `modifyTransaction` is atomic in the same way. The listings go by each transaction's owners, as of its last write, and return pending transactions, or every transaction with `includeDone`. In PostgreSQL, keep a `pending` column and one row per owner, indexed on `(owner, updated_at)`, plus an index on `(party_id, updated_at)`.
+
+The SDK never deletes a transaction. Your application drops complete, rejected, and cancelled transactions with its own retention policy, once it is done with them.
+
+## Ownership store
+
+```scala
+trait OwnershipStore:
+  def saveOwnership(namespaces: List[NamespaceOwnership], removed: List[String], effectiveAt: Option[Instant]): IO[Unit]
+  def lastEffective: IO[Option[Instant]]
+  def resetOwnership: IO[Unit]
+  def ownershipByOwner(owner: String): IO[OwnedNamespaces]
+```
+
+The ownership index that the `trackOwnership` stream keeps and `partiesByOwner` reads. `saveOwnership` upserts and deletes atomically. The last effective date says how far the index is complete: a snapshot saves its records with none and sets it once finished, and until then the records are not read.
+
+<Warning>
+  Only one `trackOwnership` stream writes to an ownership store. This store is never shared between instances: one store per tracker.
+</Warning>
+
+In PostgreSQL: a table of (namespace, owner) indexed by owner, and a one-row table for the last effective date, each call in one transaction.
+
+## Time and paging
+
+The SDK sets `updatedAt` on every write, from its own clock, a repeat that changed nothing included. It is "last written", not "last changed". A write never sets a row's `updatedAt` before the one it replaces, so the value never goes back, even when the store runs the write again after a conflict.
+
+Listings take `since` inclusive and order by `(updatedAt, id)`, so a reader that keeps the last `updatedAt` it saw and asks again from a little before it gets a page it can continue from. There is no paging token. The lag must exceed the longest store write and, with several instances, the clock skew between them. See [Shared store and scaling](/multisig/multisig-sdk/shared-store-and-scaling#paging-across-instances).
+
+## Bringing your own store
+
+Enterprise deployments often have their own database and conventions. Any store works as long as it keeps these guarantees:
+
+- **Atomic modify per id.** No two calls on one id interleave between read and write.
+- **The two uniqueness rules** on proposals, enforced in the write, with `Conflict` and no partial write.
+- **Listing order and inclusivity** exactly as above, so readers can page by time.
+- **Approver and owner indexes**, so listings by owner are bounded reads.
+- **No deletion by the store itself.** Retention is your application's decision, outside the SDK's calls.
+- **Stored rows decode.** Rows are the SDK's model types as JSON through their circe codecs. A model change in a later SDK version may need a migration of stored rows.
+
+The stored types all have circe codecs, so a JSON column or document is the simplest shape. A relational schema with one column per field also works. Nothing requires PostgreSQL.
+
+## PostgreSQL recipe
+
+The schema below is the one the SDK's Scaladoc describes. Adapt names and types to your conventions.
+
+```sql
+CREATE TABLE proposals (
+  id          text PRIMARY KEY,
+  party_id    text NOT NULL,
+  owners_key  text NOT NULL,
+  action_kind text NOT NULL,   -- 'create' | 'change'
+  state_kind  text NOT NULL,   -- 'open' | 'submitting' | 'submitted' | 'rejected' | 'failed'
+  updated_at  timestamptz NOT NULL,
+  body        jsonb NOT NULL   -- the Proposal as JSON
+);
+CREATE INDEX proposals_party ON proposals (party_id);
+
+-- One open creation per owner set, one open change per party.
+CREATE UNIQUE INDEX proposals_one_open_creation ON proposals (owners_key)
+  WHERE action_kind = 'create' AND state_kind IN ('open', 'submitting');
+CREATE UNIQUE INDEX proposals_one_open_change ON proposals (party_id)
+  WHERE action_kind = 'change' AND state_kind IN ('open', 'submitting');
+
+-- One row per approver, for listProposals.
+CREATE TABLE proposal_approvers (
+  proposal_id text NOT NULL REFERENCES proposals (id) ON DELETE CASCADE,
+  owner       text NOT NULL,
+  updated_at  timestamptz NOT NULL,
+  state_kind  text NOT NULL,
+  PRIMARY KEY (proposal_id, owner)
+);
+CREATE INDEX proposal_approvers_owner ON proposal_approvers (owner, updated_at);
+
+CREATE TABLE multisig_transactions (
+  id         text PRIMARY KEY,
+  party_id   text NOT NULL,
+  pending    boolean NOT NULL,
+  updated_at timestamptz NOT NULL,
+  body       jsonb NOT NULL   -- the MultisigTransaction as JSON
+);
+CREATE INDEX multisig_transactions_party ON multisig_transactions (party_id, updated_at);
+
+CREATE TABLE multisig_transaction_owners (
+  transaction_id text NOT NULL REFERENCES multisig_transactions (id) ON DELETE CASCADE,
+  owner          text NOT NULL,
+  updated_at     timestamptz NOT NULL,
+  pending        boolean NOT NULL,
+  PRIMARY KEY (transaction_id, owner)
+);
+CREATE INDEX multisig_transaction_owners_owner ON multisig_transaction_owners (owner, updated_at);
+
+CREATE TABLE namespace_owners (
+  namespace text NOT NULL,
+  owner     text NOT NULL,
+  PRIMARY KEY (namespace, owner)
+);
+CREATE INDEX namespace_owners_owner ON namespace_owners (owner);
+
+CREATE TABLE ownership_cursor (
+  one            boolean PRIMARY KEY DEFAULT true CHECK (one),
+  last_effective timestamptz
+);
+```
+
+The atomic modify, as one transaction:
+
+```sql
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtext($id));
+SELECT body FROM proposals WHERE id = $id;
+-- run f on the row in your application code
+INSERT INTO proposals (...) VALUES (...)
+  ON CONFLICT (id) DO UPDATE SET ...;
+DELETE FROM proposal_approvers WHERE proposal_id = $id;
+INSERT INTO proposal_approvers (...) VALUES (...);
+COMMIT;
+```
+
+A `unique_violation` (SQLSTATE `23505`) on the insert or update becomes `MultisigError.Conflict`, and the transaction rolls back.
+
+The listing by approver:
+
+```sql
+SELECT p.body
+FROM proposal_approvers a JOIN proposals p ON p.id = a.proposal_id
+WHERE a.owner = $owner
+  AND a.updated_at >= $since
+  AND a.state_kind IN ('open', 'submitting')   -- for ProposalFilter.Pending
+ORDER BY a.updated_at, a.proposal_id
+LIMIT $limit;
+```

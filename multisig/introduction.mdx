@@ -1,0 +1,76 @@
+---
+title: "Multisig"
+sidebarTitle: "Introduction"
+description: "Parties on Canton that several owners control together: M of N to transact, G of N to change the owners, enforced by the ledger."
+icon: "signature"
+tag: "BETA"
+---
+
+A **multisig party** is a Canton party owned by several existing parties, its **owners**. Each owner keeps its own key, in its own wallet. A transaction of the multisig party needs the signatures of M of its N owners, and a change of its owners or thresholds needs G of N. The synchronizer enforces both rules through the party's topology, so a compromised application cannot move funds with fewer keys than the threshold.
+
+<Warning>
+  **Beta.** Multisig is being deployed and tested internally at Cantor8 first. It becomes available to enterprise customers after that phase. The APIs described here can still change between releases. Contact [integrations@cantor8.io](mailto:integrations@cantor8.io) to plan an integration.
+</Warning>
+
+## What you get
+
+- **Ledger-enforced thresholds.** The owners' keys are the party's signing keys on the synchronizer. No contract and no server holds the rule.
+- **Owners anywhere.** An owner can be hosted on any participant and use any wallet. Keys never leave the wallet that holds them.
+- **Separate signing and governance thresholds.** A treasury can take 2 of 3 to transact and 3 of 3 to replace an officer.
+- **Owner changes without a new party.** Add or remove owners, rotate a key, change a threshold. The party id stays.
+- **Explicit approvals.** Nothing signs on its own. Every signature comes from a call that names the signer, after your application decided that owner approves.
+- **Safe to repeat.** Every call is idempotent, so a crash or a lost response never creates a second party or a second payment.
+
+## Two ways to use it
+
+<CardGroup cols={2}>
+  <Card title="Enterprise Wallet SDK" icon="building-columns" href="/multisig/enterprise-wallet-sdk/basics">
+    **Recommended.** A Scala library for an always-online wallet service. Multisig is one of its features: the same prepare and execute calls for every party, held keys, foreign owners, events, and remote parties across wallets.
+  </Card>
+
+  <Card title="Multisig SDK" icon="cube" href="/multisig/multisig-sdk/installation">
+    The library underneath. Use it on its own for a standalone application or a special setup: it builds the topology, collects and verifies signatures in stores you provide, and submits to Canton. It prepares and executes nothing.
+  </Card>
+</CardGroup>
+
+Both libraries run inside your application. Neither has a server, a database, or a worker loop of its own. The Enterprise Wallet SDK can be used outside Cantor8 infrastructure, against any Canton participant you operate.
+
+## Versions used
+
+The pages in this section describe the following versions. Later versions may differ.
+
+| Component | Version |
+| --- | --- |
+| multisig-sdk | 0.4.0 |
+| enterprise-wallet-sdk | 0.1.0 |
+| scala-commons | 0.4.0 |
+| Canton | 3.6 |
+| Scala | 3.7.3 on Java 21 |
+
+## What you'll find here
+
+<CardGroup cols={2}>
+  <Card title="Common use cases" icon="list-check" href="/multisig/common-use-cases">
+    Treasury vaults, co-custody, co-signing for another organization, and governance.
+  </Card>
+
+  <Card title="Concepts" icon="book" href="/multisig/concepts">
+    Owners, thresholds, proposals, transactions, held and foreign owners, home and remote parties.
+  </Card>
+
+  <Card title="Lifecycle" icon="arrows-spin" href="/multisig/lifecycle">
+    How a party is created, how a transaction is signed and executed, and how owners change.
+  </Card>
+
+  <Card title="Deployment topologies" icon="diagram-project" href="/multisig/deployment-topologies">
+    One application or several, one participant or many, a shared store or a dedicated multisig home.
+  </Card>
+
+  <Card title="Enterprise Wallet SDK" icon="building-columns" href="/multisig/enterprise-wallet-sdk/installation">
+    Install the library, wire in multisig, create parties and run transactions.
+  </Card>
+
+  <Card title="Storage and scaling" icon="database" href="/multisig/multisig-sdk/storage">
+    The stores your application provides, and how several instances share them.
+  </Card>
+</CardGroup>

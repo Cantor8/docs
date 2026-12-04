@@ -1,0 +1,196 @@
+---
+title: "Remote parties"
+description: "Hold an owner's key in one wallet while the multisig party lives in another: homes, the interconnect, keys-only wallets, and the event relay."
+icon: "network-wired"
+---
+
+One wallet sits next to one participant. Keys, though, live wherever their operator keeps them. The wallet interconnect lets a party's home and an owner's key be in different wallets, with every ledger step at the home and every signature in the wallet that holds the key.
+
+## Home and remote
+
+Every party has one **home**: the wallet whose participant hosts it and, for a multisig party, whose multisig SDK and stores hold its proposals and transactions. The home prepares and executes, keeps the logs with the intent, tracks completions, settles expiry, and runs the SDK's writes.
+
+In every other wallet that has the party, it is **remote**. A remote record says only that the party lives elsewhere, with the home's kind, status, co-hosts, and thresholds as last read. Where the home is, the interconnect finds by party id.
+
+Three deployments follow from this:
+
+| Deployment | What it looks like |
+| --- | --- |
+| **Keyless multisig home** | Wallet M hosts the multisig parties and holds no keys. Owner O1's key is in wallet A, O2's in wallet B. A signs as O1 and B as O2, both through M. |
+| **Mixed** | Wallet T hosts party X and holds owner O2. Wallet A holds O1 and reaches X through T. |
+| **Split hosting** | Wallets A and B are on different participants. A holds the key of a single-key party hosted by B. |
+
+See [Deployment topologies](/multisig/deployment-topologies) for when to choose each.
+
+## The interconnect
+
+`EnterpriseWallet(..., interconnect = Some(interconnect))` wraps the wallet so that every call on a remote party goes to its home, and every call on a local party runs unchanged. Without an interconnect, a call on a remote record raises `WalletError.RemoteUnavailable`.
+
+An interconnect answers one question: which home wallet serves this party id. Two resolvers ship with the SDK.
+
+### Static lookup
+
+`ParticipantInterconnect` takes a lookup function from party id to participant uid, and a map from participant uid to `WalletHome`: the home's base URI and the tokens it accepts. One client per home is made once.
+
+```scala
+/** A static lookup: every multisig party lives at the one home. */
+def staticInterconnect(client: Client[IO], homeUid: String, home: WalletHome, ws: WSClientHighLevel[IO])
+  : IO[Interconnect] =
+  ParticipantInterconnect(
+    lookup   = partyId => IO.pure(Some(homeUid)),
+    homes    = Map(homeUid -> home),
+    client   = client,
+    wsClient = Some(ws), // optional: relays events over the home's websocket instead of polling
+  )
+```
+
+### Admin API lookup
+
+`AdminApiInterconnect` looks a party up on the participant's Admin API: the party-to-participant mapping on the synchronizer, whose **first host** is the home. The SDK and the Ledger API put the creating node first, and the order is part of the signed mapping. It fits a wallet that reaches its participant's Admin API, as one with a multisig SDK does.
+
+```scala
+/** A lookup on the Admin API: a party's home is the wallet of its first hosting participant. */
+def adminInterconnect(admin: CantonAdmin, synchronizerId: String, homes: Map[String, WalletHome], client: Client[IO])
+  : IO[Interconnect] =
+  AdminApiInterconnect(admin, synchronizerId, homes, client, ttl = 10.minutes)
+```
+
+A party created with another node first, or whose first host changed since, needs a lookup of your own. Pass it to `ParticipantInterconnect`.
+
+### Tokens for the homes
+
+Each `WalletHome` carries an `AccessTokens` that issues and renews the token the home accepts. Use `ClientCredentials` from scala-commons for an OAuth client-credentials flow, or `BearerToken` for a fixed token in tests.
+
+```scala
+/** The home wallets this wallet may reach, keyed by the uid of the participant each one sits on. */
+def homes(client: Client[IO]): IO[Map[String, WalletHome]] =
+  for
+    tokens <- ClientCredentials.make(client, ClientCredentialsConfig(
+      tokenUri     = uri"https://idp.example.com/oauth/token",
+      clientId     = "wallet-a",
+      clientSecret = "<secret>",
+    ))
+  yield Map(
+    "PAR::home::1220abc..." -> WalletHome(uri"https://multisig-home.example.com", tokens),
+  )
+```
+
+The lookup result is cached per party for `ttl`, one hour by default, since a party seldom moves home. A hosting change reaches the wallet within that time. Pass a shorter `ttl`, or `Duration.Zero` for a lookup per call.
+
+## A keys-only wallet
+
+A wallet built with an interconnect and no multisig SDK holds owners' keys for multisig parties hosted elsewhere. It needs no Admin API for the SDK.
+
+```scala
+/** A keys-only wallet: an interconnect, no multisig SDK. */
+def wallet(
+  ledger: DefaultApiEndpoints[IO],
+  ledgerWs: LedgerWsEndpoints,
+  ledgerToken: IO[_Authorization.Bearer],
+  synchronizerId: String,
+  interconnect: Interconnect,
+): IO[EnterpriseWallet] =
+  for
+    store  <- InMemoryWalletStore.create
+    events <- WalletEventBus.inMemory(maxQueued = 1000)
+  yield EnterpriseWallet(
+    ledger, ledgerWs, ledgerToken, store, events, synchronizerId, migrationId = 0L,
+    txTimeout    = Some(Duration.ofMinutes(5)),
+    interconnect = Some(interconnect),
+    // no multisig: every multisig party of this wallet is remote
+  )
+```
+
+### Taking a party in
+
+Three ways, depending on where the party is:
+
+- **Propose it at a home.** `proposeMultisigParty(..., home = Some(homeApi))` proposes the party at that home, saves it here as remote, and lets the held owners in `signWith` approve here. The home is named explicitly, since a party only proposed is on no participant for a lookup to find.
+- **Adopt one the home already has.** `addRemoteParty(partyId)` finds the home, reads the party there, and saves the record as remote.
+- **Adopt one that is only on the ledger.** `addMultisigParty(partyId)` asks the home to adopt it first, then saves it here as remote.
+
+```scala
+/** Propose a party at the home, keep it here as remote, and approve as the held owner o1. */
+def proposeAtHome(wallet: EnterpriseWallet, homeApi: InterconnectApiClient, o1: PartyId, o2: PartyId) =
+  wallet.proposeMultisigParty(
+    "escrow", List(o1, o2), signingThreshold = 2, governanceThreshold = 2,
+    signWith = Set(o1),
+    home     = Some(homeApi),
+  )
+
+/** Take in a party the home already has, then approve it as o2. */
+def adoptAndApprove(wallet: EnterpriseWallet, escrow: PartyId, o2: PartyId) =
+  for
+    _        <- wallet.addRemoteParty(escrow)
+    proposal <- wallet.approveProposal(escrow, owner = o2) // read at the home, signed here, submitted there
+  yield proposal
+```
+
+### Transactions of a remote party
+
+The same calls as for a local party. `externalSubmit` prepares at the home, checks and signs here, and executes at the home with the signatures.
+
+```scala
+/** A transaction of a remote party: prepared at the home, checked and signed here, executed at the home. */
+def pay(wallet: EnterpriseWallet, escrow: PartyId, commands: List[Json], o1: PartyId): IO[SubmissionResult] =
+  wallet.externalSubmit(escrow, "payments", "escrow-release-17", commands, Nil, signers = Set(o1))
+  // AwaitingSignatures(1, 2) until o2's wallet signs
+
+/** The other owner's wallet: find what o2 has to sign, sign here, execute at the home. */
+def countersign(wallet: EnterpriseWallet, o2: PartyId): IO[List[SubmissionResult]] =
+  for
+    pending <- wallet.pendingTransactions(Set(o2)) // asks every home the interconnect knows
+    results <- IO.traverse(pending) { record =>
+      val t = record.transaction
+      wallet.externalSignAndExecute(
+        t.partyId, "payments", record.intent.map(_.commandId).getOrElse(""),
+        t.preparedTransaction, t.hashingSchemeVersion, t.preparedTransactionHash,
+        signers = Set(o2),
+      )
+    }
+  yield results
+```
+
+Token standard writes work the same way: the home reads, reserves holdings, asks its registries, and prepares; this wallet checks and signs each command; the home executes. The registries, the USDC bridge, and the batch workflow are configured at the home.
+
+## Where each call runs
+
+| Calls | On a remote party |
+| --- | --- |
+| `activeContracts`, `externalPrepare`, `externalExecute`, `partyStatus`, `multisigParty`, `proposal`, `proposalsOfParty`, `proposeOwnerChange`, `rejectProposal`, `submitProposalSignatures`, `publishProposal`, `rejectTransaction`, `addMultisigParty` | Forwarded to the home. The home publishes the write on its bus. |
+| `signTransaction`, `signProposal`, `deriveKey` | Here. A key signs only in the wallet that holds it. No wallet asks another to sign. |
+| `externalSubmit`, `externalSignAndExecute`, `approveProposal`, `proposeOwnerChange` with `signWith`, `proposeMultisigParty` with `home` | Split: ledger steps at the home, signing here. |
+| `pendingTransactions`, `pendingProposals`, `multisigPartiesOf` | This wallet's own results plus the same call at every home the interconnect knows. A home that does not answer fails the call, since a partial list could hide an approval. |
+| `transactionsOfParties`, `completionsOf` | Local parties here, remote ones at their homes, merged and cut to `limit`. |
+| `internalSubmit`, token `merge` and `split` | Refused with `WalletError.NotLocal`. Call them at the home. |
+| `createInternalParty`, `createExternalParty`, `trackParties`, `trackCompletions`, `settleExpired`, `trackOwnership` | Local only. The trackers skip remote records. |
+
+## Verify before signing
+
+A home is trusted to host and to execute, not to choose what a key signs. Before any held key signs, the wallet checks what the home returned:
+
+- A prepared transaction is checked against the commands, disclosed contracts, and maximum record time this call sent: the hash is recomputed, the transaction acts as the party alone under the command id, and its root nodes are the commands.
+- A proposal is checked through the multisig SDK's `verifiedHashes`, and must be the one asked, of the party asked.
+- A token write's transaction is checked against the commands the home gave, and those against the call: choice, sender, receivers, amounts, instruments, deadline, and named holdings.
+
+Anything else raises `WalletError.UnexpectedTransaction` or `MultisigError.Tampered`.
+
+## Events from the homes
+
+A remote party's writes are published at its home. `trackRemoteEvents` relays them into this wallet's bus, so a subscriber sees local and remote parties alike.
+
+```scala
+/** Relay the remote parties' events from their homes into this wallet's bus. */
+def relay(wallet: EnterpriseWallet): IO[Unit] =
+  wallet.trackRemoteEvents(pollInterval = 10.seconds, lag = 10.seconds).compile.drain
+```
+
+By default the relay polls each home's listings. With a websocket client in the interconnect, it opens one events socket per home instead and publishes each event as it comes. Run one relay per store. See [Events](/multisig/enterprise-wallet-sdk/events).
+
+## Errors and trust
+
+- A home's refusal comes back as `WalletError.Remote(partyIds, error)`, with the home's status and code. A transport failure is `WalletError.HomeUnreachable(partyIds, cause)`. A party with no home is `WalletError.UnknownHome`.
+- Forwarded calls are safe to repeat. The home deduplicates by command id, and the SDK keeps each signature once.
+- The token proves the caller is a wallet the home trusts, nothing finer. Scope tokens to the home and keep them short. Signatures prove themselves at the home, so a stolen token lets an attacker prepare, list, and reject, not approve.
+- Transport security between wallets is the deployment's: TLS, mTLS, allow-lists.
+- A forwarded call is logged at the home only. This wallet keeps no record of what its keys signed for remote parties.

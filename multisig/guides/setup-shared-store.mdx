@@ -1,0 +1,79 @@
+---
+title: "Set up a shared store"
+sidebarTitle: "Shared store"
+description: "Run several applications or replicas against one participant on one proposal and transaction store, without a dedicated multisig home."
+icon: "server"
+---
+
+This guide assembles the [shared store](/multisig/deployment-topologies#shared-store) topology: two or more applications, or replicas of one, each with its own Enterprise Wallet SDK and multisig SDK instance, sharing the proposal store and the transaction store. Signatures from any instance add up, and no instance is the home of the others.
+
+## Before you begin
+
+Everything from [Set up a single application](/multisig/guides/setup-single-app), plus:
+
+- One database that every instance reaches, for the proposal store and the transaction store.
+- A shared backing for the event bus if the instances are replicas behind one URL.
+- Synchronized clocks on every instance.
+
+## Steps
+
+<Steps>
+  <Step title="Share the proposal and transaction stores">
+    Point every instance's `ProposalStore` and `TransactionStore` at the same tables. The store's atomic modify and its two uniqueness rules are the only synchronization, so a persistent implementation that follows the [storage contract](/multisig/multisig-sdk/storage) is required. The in-memory stores cannot be shared.
+  </Step>
+
+  <Step title="Give every instance the same visibility timeout">
+    The lease on a submission claim is twice `visibilityTimeout`. An instance with a longer value could re-claim a proposal another instance is still submitting.
+
+    ```scala
+    MultisigSdk(admin, synchronizerId, proposals, transactions, ownership, visibilityTimeout = 60.seconds)
+    ```
+  </Step>
+
+  <Step title="Keep one ownership store per tracker">
+    The ownership store is not shared. Either run `trackOwnership` on one instance and let the others read its store, or give each instance its own store and tracker. Never let two trackers write to one store.
+  </Step>
+
+  <Step title="Share the event bus (replicas only)">
+    Several applications with their own keys each keep their own bus: an event about a party is published where the write happened, and each application subscribes to its own writes. Replicas of one application behind one URL must see each other's writes, so they back `WalletEventBus` with something shared. The [events page](/multisig/enterprise-wallet-sdk/events#external-tracking) shows the outbound and inbound halves.
+  </Step>
+
+  <Step title="Run each stream once">
+    `trackCompletions`, `settleExpired`, and `trackOwnership` run once per store. With replicas, elect one or use a lease in your database. Two trackers on one store save the same rows twice, which is harmless for parties but wasteful for completions.
+  </Step>
+
+  <Step title="Set a reader lag">
+    Readers that follow the listings, including `follow` on the bus, keep a lag of a few seconds over the longest store write plus the clock skew between instances. The defaults of 10 seconds in `follow` and `trackRemoteEvents` are a safe start.
+  </Step>
+</Steps>
+
+## How the instances interact
+
+```mermaid
+sequenceDiagram
+  participant A as Instance A
+  participant S as Shared proposal store
+  participant B as Instance B
+  participant P as Participant Admin API
+
+  A->>S: propose treasury (Open)
+  B->>S: propose treasury again
+  S-->>B: the stored proposal (identical repeat)
+  A->>S: o1's signatures
+  B->>S: o2's signatures
+  B->>S: o3's signatures: complete, claim Submitting(token)
+  A->>S: publish
+  S-->>A: unchanged: B holds the claim
+  B->>P: sign as host, add the batch
+  B->>S: settle Submitted (token matches)
+```
+
+Two applications that each hold different owners' keys reach the same party through the store alone: application A signs as its officers, application B as its officers, and whichever adds the completing signature submits.
+
+## Checklist
+
+- Same `visibilityTimeout` on every instance.
+- One `trackOwnership` per ownership store.
+- A shared event bus for replicas.
+- One `trackCompletions` and one `settleExpired` per wallet store.
+- Clocks on NTP.

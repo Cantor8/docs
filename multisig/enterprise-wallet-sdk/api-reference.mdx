@@ -1,0 +1,186 @@
+---
+title: "API reference"
+description: "The multisig-related calls of EnterpriseWallet and TokenStandard, the streams, the events, and the errors."
+icon: "code"
+---
+
+This page lists the calls the multisig pages use, grouped by purpose. Types are from `cantor8.enterprisewallet` unless noted; `PartyId` and `CommandId` are strings. For the full Scaladoc, open the library's sources.
+
+## Construction
+
+```scala
+EnterpriseWallet(
+  ledger: DefaultApiEndpoints[IO], ledgerWs: LedgerWsEndpoints, ledgerToken: IO[_Authorization.Bearer],
+  store: WalletStore, events: WalletEventBus, synchronizerId: String, migrationId: Long,
+  txTimeout: Option[Duration] = None,
+  multisig: Option[MultisigSdk] = None,
+  interconnect: Option[Interconnect] = None,
+): EnterpriseWallet
+```
+
+| Argument | Role |
+| --- | --- |
+| `multisig` | Enables multisig parties. Built by your application on the participant's Admin API and the three stores. Without it, multisig calls raise `MultisigUnavailable`. |
+| `interconnect` | Enables remote parties. Without it, calls on a remote record raise `RemoteUnavailable`. |
+| `txTimeout` | The maximum record time of a prepare call that gives none, as a duration from the call. |
+
+## Multisig parties
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `proposeMultisigParty(hint, owners, signingThreshold, governanceThreshold, coHosts = Set.empty, confirmationThreshold = 1, signWith = Set.empty, home = None)` | `Proposal` | Proposes the party; held owners in `signWith` approve at once; with `home`, proposes at that wallet and saves the party here as remote |
+| `approveProposal(proposalId, owner)` | `Proposal` | A held owner approves: verify, sign, store. The completing signature submits. |
+| `submitProposalSignatures(proposalId, owner, signatures: List[(String, String)])` | `Proposal` | A foreign owner's base64 hash and signature pairs |
+| `signProposal(proposal, owner)` | `List[(String, String)]` | Sign only, for a party another application hosts |
+| `rejectProposal(proposalId, owner, reason = None)` | `Proposal` | The owner turns it down |
+| `publishProposal(proposalId)` | `Proposal` | Submit a complete proposal again after a transient failure |
+| `proposeOwnerChange(partyId, add = Nil, remove = Nil, signingThreshold, governanceThreshold, signWith = Set.empty)` | `Proposal` | Change owners and thresholds; approved by the governance threshold of the current owners plus every added owner |
+| `addMultisigParty(partyId)` | `PartyRecord` | Adopt a party this participant hosts; with an interconnect, adopt at its home and save as remote |
+| `addRemoteParty(partyId)` | `PartyRecord` | Save a party at home in another wallet as remote |
+| `multisigParty(partyId)` | `Option[MultisigPartyStatus]` | The party or open proposal with its owners, thresholds, approvals, and hosts |
+| `multisigPartiesOf(owner)` | `List[MultisigPartyStatus]` | The parties an owner owns; needs `trackOwnership` |
+| `proposal(id)` | `Option[Proposal]` | One proposal |
+| `proposalsOfParty(partyId)` | `List[Proposal]` | A party's creation and every change |
+| `pendingProposals(owners, since = None, limit = None)` | `List[OwnerProposal]` | Open proposals each owner approves, with that owner's hashes to sign |
+| `partyStatus(partyId)` | `PartyRecord` | The record with its status read fresh |
+| `heldOwners(owners: List[Owner])` | `List[Owner]` | Those of the owners whose keys this wallet holds |
+
+## Transactions
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `externalPrepare(partyId, appName, commandId, commands, disclosedContracts, minLedgerTime = None, maxRecordTime = None)` | `PreparedTransaction` | Prepare and check; unchanged for multisig |
+| `externalExecute(partyId, appName, commandId, preparedTxB64, hashingSchemeVersion, hashB64, signatures: List[OwnerSignature], …)` | `SubmissionResult` | Execute with the signatures given; `AwaitingSignatures` below the threshold |
+| `externalSignAndExecute(partyId, appName, commandId, preparedTxB64, hashingSchemeVersion, hashB64, signers = Set.empty, …)` | `SubmissionResult` | Sign with held keys, then execute |
+| `externalSubmit(partyId, appName, commandId, commands, disclosedContracts, signers = Set.empty, …)` | `SubmissionResult` | Prepare, sign, execute in one call |
+| `signTransaction(partyId, commandId, preparedTxB64, hashingSchemeVersion, hashB64, signer)` | `OwnerSignature` | Sign only; nothing logged or sent |
+| `rejectTransaction(partyId, hashB64, owner, reason = None)` | `TransactionRecord` | The owner turns it down |
+| `pendingTransactions(owners, since = None, limit = None)` | `List[TransactionRecord]` | What any of the owners still has to sign or reject |
+| `transactionsOfParties(parties, filter = Pending, since = None, limit = None)` | `List[TransactionRecord]` | The parties' transactions, `Pending` or `All` |
+| `completionsOf(parties, since = None, limit = None)` | `List[CommandCompletion]` | The parties' completions with the intent |
+| `mayHaveLanded(partyId, commandId)` | `Option[SubmissionResult]` | The latest send that may have landed, or `None` when the command can be sent again |
+
+### Results
+
+```scala
+final case class SubmissionResult(status: SubmissionStatus, submissionId: Option[String])
+enum SubmissionStatus:
+  case Submitting, Submitted, SubmittedInternal
+  case AwaitingSignatures(signed: Int, threshold: Int)   // nothing sent
+  case Refused(reason: String), Rejected(reason: String), Failed(reason: String)
+  case RejectedInternal(reason: String), FailedInternal(reason: String)
+
+final case class OwnerSignature(signer: PartyId, signatureB64: String)
+final case class PreparedTransaction(preparedTxB64: String, hashingSchemeVersion: String, hashB64: String, costEstimation: Option[Long])
+final case class TransactionRecord(transaction: MultisigTransaction, intent: Option[PreparedSubmission])
+```
+
+`MultisigTransaction` is the multisig SDK's: `id`, `partyId`, `preparedTransaction`, `preparedTransactionHash`, `hashingSchemeVersion`, `owners`, both thresholds, `signatures`, `rejections`, `state`, and the helpers `signers`, `missingSigners`, and `complete`.
+
+## Token standard
+
+Every write of `TokenStandard` takes `signers: Set[PartyId]`, the held owners approving in the call: `transfer`, `batchSend`, `respond`, `withdrawAllocation`, `withdrawExpired`, `preapprove`, `makeSwapOffer`, `acceptSwapOffer`, `usdcBridgeSetup`, `usdcBridgeMint`, `usdcBridgeWithdraw`. `merge`, `split`, and `maintain` work on local parties only.
+
+| Call | Purpose |
+| --- | --- |
+| `TokenStandard(wallet, store, registry, registries, usdcBridge = None, batchTransferWorkflow = None, swapWorkflow = None)` | Construction |
+| `checkTransaction(record)` | What a transaction does, decoded from its intent and bound to its bytes |
+| `releaseCompleted(record)` | Drops what a completion's command reserved |
+| `react(lag = 10.seconds)` | A stream that runs `releaseCompleted` on every `Completed` event |
+
+## Streams
+
+| Stream | Emits | Run |
+| --- | --- | --- |
+| `trackParties` | `PartyRecord` | One per store |
+| `trackCompletions` | `CompletionRecord` | One per store |
+| `settleExpired(batchSize, delay, margin = 10.minutes)` | `CompletionRecord` | One per store |
+| `trackOwnership(pollInterval = 30.seconds, sliceTarget = 150, maxResumeAge = 10.days)` | `OwnershipEvent` | One per ownership store; not in a keys-only wallet |
+| `trackRemoteEvents(pollInterval = 10.seconds, lag = 10.seconds)` | `WalletEvent` | One per store; needs an interconnect |
+| `TokenStandard.react(lag)` | `CompletionRecord` | One per store |
+
+Each stream never ends by itself and fails when its connection does. Call it again to resume.
+
+## Events
+
+```scala
+enum WalletEvent:
+  case TransactionChanged(record: TransactionRecord, step: Option[TransactionStep], at: Instant)
+  case ProposalChanged(proposal: Proposal, action: Option[NotifiedAction], at: Instant)
+  case Completed(completion: CommandCompletion)
+
+enum TransactionStep:
+  case Sign(signers: List[String])
+  case Reject(owner: PartyId, reason: Option[String])
+  case Cancel(reason: Option[String])
+  case Sent(submissionId: String, status: SubmissionStatus)
+
+trait WalletEventBus:
+  def publish(event: WalletEvent): IO[Unit]
+  def subscribe(parties: Set[PartyId], owners: Set[PartyId] = Set.empty): Resource[IO, Stream[IO, WalletEvent]]
+  def subscribeAll: Resource[IO, Stream[IO, WalletEvent]]
+  def follow(parties: Set[PartyId], owners: Set[PartyId], lag: FiniteDuration)(missed: Instant => IO[List[WalletEvent]]): Stream[IO, WalletEvent]
+  def followAll(lag: FiniteDuration)(missed: Instant => IO[List[WalletEvent]]): Stream[IO, WalletEvent]
+
+WalletEventBus.inMemory(maxQueued: Int): IO[WalletEventBus]
+```
+
+## Interconnect
+
+```scala
+trait Interconnect:
+  def wallet(partyId: PartyId): IO[InterconnectApiClient]
+  def wallets: List[InterconnectApiClient]
+
+final case class WalletHome(baseUri: Uri, tokens: AccessTokens)
+
+ParticipantInterconnect(lookup: PartyId => IO[Option[String]], homes: Map[String, WalletHome], client: Client[IO], ttl = 1.hour, wsClient = None): IO[ParticipantInterconnect]
+AdminApiInterconnect(admin: CantonAdmin, synchronizerId: String, homes: Map[String, WalletHome], client: Client[IO], ttl = 1.hour, wsClient = None): IO[ParticipantInterconnect]
+
+InterconnectApiClient(client: Client[IO], baseUri: Uri, tokens: AccessTokens, ws = None)
+InterconnectApi.serverEndpoints(wallet, validator: JwtValidator, tokens: Option[TokenStandard] = None)
+InterconnectApi.webSocketServerEndpoints(wallet, events: WalletEventBus, validator: JwtValidator)
+```
+
+## Errors
+
+Wallet errors are cases of `WalletError`. The HTTP status is what the interconnect API returns for each.
+
+| Error | Status | When |
+| --- | --- | --- |
+| `MultisigUnavailable` | 501 | A multisig call in a wallet built without a multisig SDK |
+| `NotMultisig(partyId)` | 422 | `signers` given for a party that is not multisig |
+| `NotOwner(partyId, owner)` | 422 | The owner is not held here, or is not one of the party's owners |
+| `NotExternal(partyId)` | 422 | A token write on a multisig party without `signers` |
+| `NotHosted(partyId)` | 422 | `addMultisigParty` on a party this participant does not host |
+| `NotLocal(partyId)` | 422 | A call that works at the home only, or an API call on a remote party |
+| `RemoteUnavailable(partyId)` | 501 | A call on a remote record in a wallet without an interconnect |
+| `UnknownHome(partyId, reason)` | 502 | The interconnect finds no home for the party |
+| `Remote(partyIds, error)` | the home's | The home refused the forwarded call |
+| `HomeUnreachable(partyIds, cause)` | 502 | The home did not answer |
+| `UnexpectedTransaction(commandId, reason)` | 422 | The transaction is not what was asked |
+| `UnknownParty(partyId)` | 404 | The party is not in the wallet |
+| `Conflict(partyId, reason)` | 409 | A record that conflicts with an existing one |
+| `SubscriberBehind(parties, owners, maxQueued)` | 503 | An event subscriber fell behind |
+
+Multisig SDK errors pass through as cases of `MultisigError`:
+
+| Error | When |
+| --- | --- |
+| `InvalidRequest(reason)` | A hint, threshold, or owner count outside the rules |
+| `NoOwnerKey(partyId)` | An owner with no Ed25519 namespace key on the synchronizer |
+| `RestrictedRootDelegation(partyId, restriction)` | An owner's root delegation cannot sign every mapping |
+| `UnsupportedOwner(partyId, reason)` | An internal party or a multisig party as owner |
+| `UnsupportedParty(partyId, reason)` | A change of a party not in the SDK's shape |
+| `Conflict(id, reason, conflictsWith)` | An open proposal of the same owners or party, or a party that changed since |
+| `NotAnOwner(partyId, owner)` | A signature or rejection from a party that is not an owner |
+| `Tampered(partyId, reason)` | A proposal or key that does not check out |
+| `Rejected(partyId, owner, reason)` | A write on a rejected proposal |
+| `Closed(partyId, state)` | A write on a submitted, submitting, or failed proposal |
+| `Unsigned(…)` | `publish` on an incomplete proposal |
+| `NotPrimaryHost(partyId, participantUid)` | A creation submitted from a participant that is not the primary host |
+| `UnknownParty(partyId)` | No multisig party or proposal of that id |
+| `NotVisible(partyId, waitingFor)` | The party did not show on the synchronizer within the visibility timeout |
+| `UnknownTransaction(id)` | No multisig transaction of that id |
+| `InvalidSignature(id, signer, reason)` | A signature that does not verify |
+| `TransactionDone(id, state)` | A reject or cancel of a complete, rejected, or cancelled transaction |

@@ -1,0 +1,156 @@
+---
+title: "Transactions"
+description: "Sign and execute a multisig party's transactions with held and foreign owners, reject them, let them expire, and review what is pending."
+icon: "right-left"
+---
+
+A multisig party uses the same transaction calls as any external party: `externalPrepare`, `externalExecute`, `externalSignAndExecute`, and `externalSubmit`. It differs only in how many signatures an execute needs. There is no separate approve call: an execute with one more owner's signature is the next approval.
+
+## Approve the intent, sign at the end
+
+Your application collects the approvals in its own process, through its UI or a policy engine. Then one `externalSubmit` prepares, signs with every approving held owner, and executes. Nothing waits on the ledger.
+
+```scala
+def payWithHeldOwners(
+  wallet: EnterpriseWallet,
+  treasury: PartyId,
+  commands: List[Json],
+  approvers: Set[PartyId],
+): IO[SubmissionResult] =
+  wallet.externalSubmit(
+    treasury,
+    appName            = "payments",
+    commandId          = "payment-2026-12-04-001",
+    commands           = commands,
+    disclosedContracts = Nil,
+    signers            = approvers,
+  )
+  // Submitted when the held signers reach the threshold, AwaitingSignatures otherwise.
+```
+
+`signers` names the owners that approve in this call. Each must be held here and must be one of the party's owners as the SDK shows them. With enough held signers the transaction is sent in one call. With fewer, the result is `AwaitingSignatures(signed, threshold)` and the transaction waits for the other owners.
+
+## Approve the prepared bytes
+
+When some owners are foreign, or when owners approve the exact transaction rather than an intent, prepare once with a maximum record time long enough for the slowest owner. Then make one execute call per approval as the signatures arrive.
+
+```scala
+def payWithForeignOwner(
+  wallet: EnterpriseWallet,
+  treasury: PartyId,
+  commands: List[Json],
+  o1: PartyId,
+  custodianSignature: IO[OwnerSignature], // obtained through your channel to the custodian
+): IO[SubmissionResult] =
+  val commandId = "payment-2026-12-04-002"
+  for
+    prepared <- wallet.externalPrepare(
+      treasury, "payments", commandId, commands, disclosedContracts = Nil,
+      maxRecordTime = Some(Instant.now().plus(2, ChronoUnit.DAYS)), // long enough for the slowest owner
+    )
+    // The first approval: o1 is held here.
+    first <- wallet.externalSignAndExecute(
+      treasury, "payments", commandId,
+      prepared.preparedTxB64, prepared.hashingSchemeVersion, prepared.hashB64,
+      signers = Set(o1),
+    )
+    // first.status is AwaitingSignatures(1, 2): nothing was sent.
+    // The second approval: the custodian signed the hash in its own wallet.
+    signature <- custodianSignature
+    result    <- wallet.externalExecute(
+      treasury, "payments", commandId,
+      prepared.preparedTxB64, prepared.hashingSchemeVersion, prepared.hashB64,
+      signatures = List(signature),
+    )
+  yield result // Submitted: the threshold is reached and the transaction went to the node
+```
+
+`externalExecute` takes a list of `OwnerSignature(signer, signatureB64)`, held or foreign, whoever got them signed. The signatures go to the multisig SDK, which verifies each against the owner's key on the synchronizer. Below the threshold, nothing is sent and the call is logged as `AwaitingSignatures`. At the threshold, the transaction goes to the participant with every signature collected.
+
+A complete transaction stays complete. Calling execute again, with any owner's signature, sends it again, and the participant deduplicates by command id. So a send that failed can be retried without landing twice.
+
+## Sign for a transaction executed elsewhere
+
+When the party's home is another application, your wallet signs only. `signTransaction` checks the transaction and signs its hash with a held owner's key. Nothing is logged or sent; the signature goes to the home's execute call.
+
+```scala
+def signForAnotherWallet(
+  wallet: EnterpriseWallet,
+  treasury: PartyId,
+  record: TransactionRecord,
+  ourOwner: PartyId,
+): IO[OwnerSignature] =
+  val t = record.transaction
+  wallet.signTransaction(
+    treasury,
+    commandId = record.intent.map(_.commandId).getOrElse(""),
+    t.preparedTransaction, t.hashingSchemeVersion, t.preparedTransactionHash,
+    signer = ourOwner,
+  )
+```
+
+The wallet recomputes the hash from the prepared transaction and refuses one that does not match, acts as another party, or has other root nodes than expected. With an interconnect, `externalSignAndExecute` on a remote party does the signing here and the execute at the home in one call.
+
+## Reject
+
+An owner turns a pending transaction down with `rejectTransaction`. Its signature is taken out. Once the owners left cannot reach the threshold, the transaction is rejected, takes no more signatures, and is logged as a `Rejected` completion with the owner and reason.
+
+```scala
+def reject(wallet: EnterpriseWallet, treasury: PartyId, hashB64: String, owner: PartyId): IO[TransactionRecord] =
+  wallet.rejectTransaction(treasury, hashB64, owner, reason = Some("amount not approved"))
+```
+
+A complete transaction cannot be rejected: its signatures are already out. Your application checks that the caller is the owner named.
+
+## Expiry
+
+A transaction that does not gather enough signatures by its maximum record time cannot land. The `settleExpired` stream cancels it in the multisig SDK, so it leaves the owners' listings, and logs it as an `Expired` completion. The command can then be prepared again under the same command id. Set the maximum record time on the prepare call, or let the wallet's `txTimeout` set it.
+
+## Tokens
+
+Every write of `TokenStandard` takes `signers`, exactly as `externalSubmit` does. A transfer, batch, swap, preapproval, or bridge call from a multisig party is the same call with the approving held owners named.
+
+```scala
+def transfer(tokens: TokenStandard, treasury: PartyId, receiver: PartyId, usdc: InstrumentId, approvers: Set[PartyId])
+  : IO[SubmissionResult] =
+  tokens.transfer(
+    treasury, "payments", "invoice-4711", receiver, usdc, amount = BigDecimal("1250.00"),
+    signers = approvers,
+  )
+```
+
+Without `signers` a multisig party's call is refused with `WalletError.NotExternal`. With fewer than the threshold it comes back `AwaitingSignatures`, and the other owners sign with `externalSignAndExecute` in their own wallets. The holdings the call picked stay reserved until the transaction's maximum record time, so a concurrent call takes other holdings.
+
+## Review what is pending
+
+`pendingTransactions(owners)` lists what any of the owners still has to sign or reject, each once. Each `TransactionRecord` carries the multisig transaction and, when this wallet prepared it, the intent: app name, command id, commands, and maximum record time.
+
+Before an owner signs a transaction it did not ask for, `TokenStandard.checkTransaction` decodes what it does from the intent and binds it to the prepared bytes: the party as sender, the receiver, the amount, the instrument, the deadline. The owner judges the values; the check guarantees the transaction is the one those commands prepare.
+
+```scala
+def review(wallet: EnterpriseWallet, tokens: TokenStandard, held: Set[PartyId]) =
+  for
+    pending <- wallet.pendingTransactions(held)
+    intents <- IO.traverse(pending)(record => tokens.checkTransaction(record))
+  yield pending.zip(intents)
+```
+
+Other listings:
+
+- `transactionsOfParties(parties, filter)`: a party's transactions, `Pending` or `All`.
+- `completionsOf(parties)`: the completions of the parties' commands, with what was asked.
+- `WalletStore.listExecuted(commandId)`: one record per execute call, so this is the approval history of a command: who signed, when, and how each call ended.
+
+All listings take `since` and `limit` and page by write time. A reader keeps the greatest time it saw and asks again from a little before it. The wallet also publishes a `TransactionChanged` event on every write, with the step: `Sign`, `Sent`, `Reject`, or `Cancel`.
+
+## Errors to expect
+
+| Error | When |
+| --- | --- |
+| `WalletError.NotMultisig` | `signers` given for a party that is not multisig |
+| `WalletError.NotOwner` | A signer is not held here, or is not one of the party's owners |
+| `WalletError.NotExternal` | A token write on a multisig party without `signers` |
+| `WalletError.UnexpectedTransaction` | The transaction is not what was asked: the hash, the acting party, or the root nodes differ |
+| `MultisigError.NotAnOwner` | A signature from a party that is not an owner, or was removed since |
+| `MultisigError.TransactionDone` | A reject of a complete, rejected, or cancelled transaction |
+| `MultisigError.InvalidSignature` | A signature that does not verify against the owner's key |

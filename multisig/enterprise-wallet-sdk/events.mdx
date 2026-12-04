@@ -1,0 +1,114 @@
+---
+title: "Events"
+description: "How the wallet tells your application what changed: the event bus, subscriptions, reactions, and feeding events to or from a broker."
+icon: "bell"
+---
+
+The wallet publishes one event per write on the `WalletEventBus` your application passes to it. Your application subscribes and reacts: asks a held owner to approve, pushes a notification to a foreign owner, tells a user that a command completed, releases reserved holdings.
+
+## The events
+
+| Event | When | Carries |
+| --- | --- | --- |
+| `TransactionChanged(record, step, at)` | A multisig transaction was recorded, signed, sent, rejected, or cancelled | The `TransactionRecord` with the intent, and the step: `Sign`, `Sent`, `Reject`, `Cancel`. `None` when relayed from a home. |
+| `ProposalChanged(proposal, action, at)` | A proposal was created, signed, published, or rejected | The `Proposal` and the SDK's action. `None` when relayed from a home. |
+| `Completed(completion)` | A completion was logged: the participant's, or one the wallet settled | The `CompletionRecord` with the intent |
+
+Each event carries the **state** as the write left it, not a delta. A reaction reads the state and is safe to run twice, late, or out of order. Delivery is at least once: a repeated write publishes again. Each event names its parties, and a proposal event also the namespaces of its approvers, so subscriptions filter by both.
+
+## Subscribe and react
+
+`subscribe(parties, owners)` is a resource that gives the live events of those parties and of the proposals those owners approve, from the moment it is acquired. `heldOwners` tells which of an event's owners this wallet holds keys for, read from the store only.
+
+```scala
+/** Ask held owners to approve, and tell foreign owners, as transactions and proposals change. */
+def notifyOwners(wallet: EnterpriseWallet, parties: Set[PartyId], owners: Set[PartyId]): IO[Unit] =
+  wallet.events.subscribe(parties, owners).use { live =>
+    live.evalMap {
+      case WalletEvent.TransactionChanged(record, step, at) =>
+        for
+          held <- wallet.heldOwners(record.transaction.missingSigners)
+          _    <- IO.println(s"ask ${held.map(_.partyId)} to sign ${record.transaction.id}; step $step")
+        yield ()
+      case WalletEvent.ProposalChanged(proposal, action, at) =>
+        wallet.heldOwners(proposal.approvers.filterNot(o => proposal.signedBy(o.namespace)))
+          .flatMap(held => IO.println(s"ask ${held.map(_.partyId)} to approve ${proposal.id}"))
+      case WalletEvent.Completed(completion) =>
+        IO.println(completion.record.completion.map(c => s"${c.commandId} ended: ${c.status}"))
+    }.compile.drain
+  }
+```
+
+Owners are given by party id. A proposal of a party only proposed has no party a subscriber could name yet, which is why proposals go by owner.
+
+<Warning>
+  Nothing in the wallet signs on an event. A `TransactionChanged` that names a held owner among the missing signers is your application's cue to run its approval process, then call `externalSignAndExecute` or `approveProposal` with that owner named.
+</Warning>
+
+## Falling behind
+
+The in-memory bus gives each subscriber a bounded queue. `publish` never fails and never waits. A subscriber more than `maxQueued` events behind gets what it had queued, then its stream fails with `WalletError.SubscriberBehind`.
+
+`follow` keeps a subscription up across that: when it falls behind, it subscribes again and first reads what it missed through the `since` listings, from the last event it saw less a lag. At least once: events within the lag come again.
+
+```scala
+/** The same subscriber, kept up when it falls behind: missed events are read back from the listings. */
+def notifyOwnersResilient(wallet: EnterpriseWallet, parties: Set[PartyId], owners: Set[PartyId])
+  : Stream[IO, WalletEvent] =
+  wallet.events.follow(parties, owners, lag = 10.seconds) { since =>
+    for
+      transactions <- wallet.transactionsOfParties(parties, TransactionFilter.All, Some(since))
+      proposals    <- wallet.pendingProposals(owners, Some(since))
+      completions  <- wallet.completionsOf(parties, Some(since))
+    yield transactions.map(t => WalletEvent.TransactionChanged(t, None, t.transaction.updatedAt)) ++
+      proposals.map(p => WalletEvent.ProposalChanged(p.proposal, None, p.proposal.updatedAt)) ++
+      completions.map(WalletEvent.Completed(_))
+  }
+```
+
+## Built-in reactions
+
+Two reactions ship with the library. Both are plain calls that take the state they are handed.
+
+- `TokenStandard.releaseCompleted(record)` drops what a completion's command reserved. `TokenStandard.react(lag)` runs it on every `Completed` event of the bus, kept up with `follow`. Run it as you run `trackCompletions`, or call `releaseCompleted` yourself on the records the trackers give.
+- `TokenStandard.checkTransaction(record)` decodes what a transaction does before an owner that did not ask for it signs. See [Transactions](/multisig/enterprise-wallet-sdk/transactions#review-what-is-pending).
+
+## Remote parties
+
+A remote party's writes are published at its home, never here. `trackRemoteEvents` relays them into this wallet's bus by polling each home's listings, or over the home's events socket when the interconnect has a websocket client. Relayed events have no step or action. A subscriber sees local and remote parties through the same `subscribe`. See [Remote parties](/multisig/enterprise-wallet-sdk/remote-parties#events-from-the-homes).
+
+## Replicas
+
+The in-memory bus serves one JVM. An application that runs several replicas behind one URL implements `WalletEventBus` on something they share, such as PostgreSQL `LISTEN/NOTIFY` or Kafka, so a subscriber on one replica sees writes made on another. Keep the bus's rule: `publish` never fails and never waits.
+
+## External tracking
+
+The wallet talks to no broker and keeps no event log. A feed outside the wallet is your application's, built on the bus and the reactions. `WalletEvent` has a JSON codec in `cantor8.enterprisewallet.http.Codecs`, the same JSON the events socket sends.
+
+**Outbound.** A bus whose `publish` also sends each event to a topic. Errors are dropped, so the wallet's writes never wait on the broker.
+
+```scala
+/** Outbound: a bus that also sends every event to a topic, as JSON. `publish` never fails or waits. */
+def topicBus(inner: WalletEventBus, send: String => IO[Unit]): WalletEventBus = new WalletEventBus:
+  def publish(event: WalletEvent): IO[Unit] =
+    inner.publish(event) <* send(event.asJson.noSpaces).attempt.void
+  def subscribe(parties: Set[PartyId], owners: Set[PartyId]): Resource[IO, Stream[IO, WalletEvent]] =
+    inner.subscribe(parties, owners)
+  def subscribeAll: Resource[IO, Stream[IO, WalletEvent]] = inner.subscribeAll
+```
+
+A bus that also writes each event to a table is an event log, for an application that wants a replayable history. To catch up, the `since` listings are enough.
+
+**Inbound.** An application that reads events from a feed decodes each and either calls the reactions directly or publishes it into the inner bus, so subscribers take it as they take the wallet's own. Into the inner bus, not through the outbound `publish`, or the event goes back to the topic.
+
+```scala
+/** Inbound: an event read from a feed goes into the inner bus, not through the outbound publish. */
+def fromTopic(inner: WalletEventBus, message: String): IO[Unit] =
+  IO.fromEither(decode[WalletEvent](message)).flatMap(inner.publish)
+```
+
+This is to the bus what `saveCompletion` is to `trackCompletions`: the same records, from a feed your application runs.
+
+## Not in the library
+
+No webhooks or callbacks from a home to a subscriber. No retry loop. No durable log. The last mile to an owner, by email, chat, or push, is your application's.

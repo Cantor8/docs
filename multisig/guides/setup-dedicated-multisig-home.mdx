@@ -1,0 +1,134 @@
+---
+title: "Set up a dedicated multisig home"
+sidebarTitle: "Dedicated multisig home"
+description: "Run one keyless service that hosts the multisig parties, and keys-only wallets that sign for their owners through it."
+icon: "house-lock"
+---
+
+This guide assembles the [dedicated multisig home](/multisig/deployment-topologies#dedicated-multisig-home-and-keys-only-wallets) topology: a **home** that runs the multisig SDK and holds no keys, and one or more **keys-only wallets** that hold owners' keys and reach the parties through the home. The wallets can sit on other participants and belong to other organizations.
+
+## Before you begin
+
+For the home:
+
+- A participant with its Admin API reachable, and a database for its stores, as in [Set up a single application](/multisig/guides/setup-single-app).
+- An identity provider that issues tokens the home accepts, with a JWKS endpoint.
+- A TLS endpoint for the home's HTTP API, reachable from the wallets.
+
+For each keys-only wallet:
+
+- Its own participant with the JSON Ledger API reachable. The Admin API is optional.
+- Credentials to obtain tokens for the home.
+- The home's participant uid, as the synchronizer names it.
+
+## The home
+
+<Steps>
+  <Step title="Build the wallet with multisig and no keys">
+    The same wiring as a single application, with a multisig SDK. The home never derives keys and never creates its own external parties. Its token standard is configured here, since every token write of the parties is prepared and executed at the home.
+  </Step>
+
+  <Step title="Serve the interconnect API">
+    Validate tokens against your identity provider's JWKS, and serve the endpoints and the events socket. The complete sample is on the [HTTP endpoints page](/multisig/enterprise-wallet-sdk/http-endpoints#serve-the-api).
+
+    ```scala
+    for
+      validator <- HomeServer.validator(client)
+      _         <- HomeServer.serve(wallet, events, tokens, validator)
+    yield ()
+    ```
+  </Step>
+
+  <Step title="Run the streams">
+    `trackParties`, `trackCompletions`, `settleExpired`, `trackOwnership`, and `TokenStandard.react`, as in any wallet with a multisig SDK.
+  </Step>
+
+  <Step title="Propose parties, or let a wallet propose them">
+    The home can propose a party itself with `proposeMultisigParty` and no `signWith`. Each owner then approves from its own wallet. Or a keys-only wallet proposes the party at the home, below.
+  </Step>
+</Steps>
+
+## A keys-only wallet
+
+<Steps>
+  <Step title="Build the interconnect">
+    Map the home's participant uid to its API and tokens, and choose a lookup. With one home, a static lookup is enough. With several homes, or when parties can move, use `AdminApiInterconnect` on this wallet's Admin API, or a lookup of your own. Give it a websocket client to receive events live rather than by polling. See [Remote parties](/multisig/enterprise-wallet-sdk/remote-parties#the-interconnect).
+  </Step>
+
+  <Step title="Build the wallet with the interconnect and no multisig SDK">
+    ```scala
+    EnterpriseWallet(
+      ledger, ledgerWs, ledgerToken, store, events, synchronizerId, migrationId,
+      txTimeout    = Some(Duration.ofMinutes(5)),
+      interconnect = Some(interconnect),
+    )
+    ```
+
+    Every multisig party of this wallet is remote. What needs a local SDK raises `MultisigUnavailable`: proposing without a `home`, and a call about a party no home has.
+  </Step>
+
+  <Step title="Create the owners' parties">
+    Each owner is a single-key external party of this wallet, created with `createExternalParty` from a derived key. Owners live on this wallet's participant; the multisig party lives on the home's.
+  </Step>
+
+  <Step title="Take the multisig party in">
+    Propose it at the home and approve as the held owner in one call, or adopt a party the home already has and approve. Each owner's wallet does this for its own owner.
+
+    ```scala
+    // Wallet A proposes at the home and approves as o1
+    wallet.proposeMultisigParty(
+      "escrow", List(o1, o2), signingThreshold = 2, governanceThreshold = 2,
+      signWith = Set(o1), home = Some(homeApi),
+    )
+
+    // Wallet B adopts the party and approves as o2
+    for
+      _ <- wallet.addRemoteParty(escrow)
+      p <- wallet.approveProposal(escrow, owner = o2)
+    yield p
+    ```
+  </Step>
+
+  <Step title="Run the streams">
+    `trackParties`, `trackCompletions`, `settleExpired`, and `trackRemoteEvents`. No `trackOwnership`: each home runs its own, and `multisigPartiesOf` asks the homes.
+  </Step>
+
+  <Step title="Transact">
+    `externalSubmit` with this wallet's owner as signer prepares at the home, signs here, and executes at the home. The other owner's wallet finds the pending transaction with `pendingTransactions` and adds its signature with `externalSignAndExecute`. See [Remote parties](/multisig/enterprise-wallet-sdk/remote-parties#transactions-of-a-remote-party).
+  </Step>
+</Steps>
+
+## How a transaction flows
+
+```mermaid
+sequenceDiagram
+  participant A as Wallet A (key of O1)
+  participant M as Home M (party, no keys)
+  participant B as Wallet B (key of O2)
+  participant P as M's participant
+
+  A->>M: externalPrepare(escrow, commands)
+  M->>P: prepare
+  M-->>A: prepared transaction, hash
+  A->>A: verify against the commands sent, sign as O1
+  A->>M: externalExecute(escrow, O1's signature)
+  M-->>A: AwaitingSignatures(1, 2)
+  M-->>B: event: transaction to sign (relayed by B's trackRemoteEvents)
+  B->>M: pendingTransactions(O2)
+  B->>B: checkTransaction, sign as O2
+  B->>M: externalExecute(escrow, O2's signature)
+  M->>P: execute with both signatures
+  M-->>B: Submitted
+```
+
+## Mixed form
+
+The home may also hold some owners' keys. It is then a single application for those owners, and a home for the others. Nothing changes in the wallets.
+
+## Checklist
+
+- TLS between wallets and the home, and tokens scoped to the home with a short lifetime.
+- The home's token standard configured with every registry the parties use.
+- One `trackRemoteEvents` per keys-only wallet store.
+- A lookup that holds for your parties: the first host is the home for parties the SDK created.
+- Transport-level allow-lists, since a valid token admits any call at the home.

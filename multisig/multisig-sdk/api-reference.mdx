@@ -1,0 +1,194 @@
+---
+title: "API reference"
+description: "Every public call and type of the Multisig SDK at version 0.4.0."
+icon: "code"
+---
+
+The public surface is `MultisigSdk` and its companion, the `model` types, the three stores with their in-memory versions, `ConnectedSynchronizer`, and `MultisigError`. Everything else is internal. Packages are `cantor8.multisig`, `cantor8.multisig.model`, and `cantor8.multisig.store`.
+
+## Construction
+
+```scala
+MultisigSdk(
+  admin: CantonAdmin, synchronizerId: String,
+  store: ProposalStore, transactions: TransactionStore, ownership: OwnershipStore,
+  pollInterval: FiniteDuration = 500.millis,
+  visibilityTimeout: FiniteDuration = 60.seconds,
+): MultisigSdk
+
+MultisigSdk.connectedSynchronizers(admin: CantonAdmin): IO[List[ConnectedSynchronizer]]
+MultisigSdk.verifiedHashes(proposal: Proposal, owner: String): Either[MultisigError, List[String]]  // pure
+
+final case class ConnectedSynchronizer(alias: String, id: String)
+```
+
+`CantonAdmin.resource(AdminApiConfig(url), token: IO[Option[String]])` from `commons-canton-admin` builds the Admin API client.
+
+## Proposals
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `createProposal(partyHint, owners: List[String], signingThreshold = None, governanceThreshold = None, coHosts = Nil, confirmationThreshold = None)` | `Notified[Proposal]` | Propose a party; owners by party id; thresholds default to all |
+| `proposeOwnerChange(partyId, add = Nil, remove = Nil, signingThreshold, governanceThreshold)` | `Notified[Proposal]` | Propose new owners and thresholds, both given |
+| `submit(id, signer: String, signatures: List[(String, String)])` | `Notified[Proposal]` | Store a signer's (namespace) hash and signature pairs; the completing one submits |
+| `signAndSubmit(proposal, key: SigningKey)` | `Notified[Proposal]` | `verifiedHashes`, `signBatch`, `submit` with a key in the process |
+| `publish(id)` | `Notified[Proposal]` | Submit a complete proposal: after a transient error, or from the primary host |
+| `reject(id, owner: String, reason = None)` | `Notified[Proposal]` | An owner (party id) turns it down |
+| `proposalsByOwner(owner: String, includeRejected = false, since = None, limit = None)` | `List[OwnerProposal]` | An owner's open proposals with its `toSign` |
+| `proposal(id)` | `Option[Proposal]` | One proposal |
+| `proposalsOfParty(partyId)` | `List[Proposal]` | A party's creation and every change |
+
+## Parties
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `partyStatus(partyId)` | `Option[MultisigPartyStatus]` | The party or proposal as it stands |
+| `partiesByOwner(owner: String)` | `List[MultisigPartyStatus]` | The parties an owner owns, this store's and the index's |
+| `ownerParties(namespaces: List[String])` | `Map[String, String]` | The party id of each namespace holding exactly one party |
+| `trackOwnership(pollInterval = 30.seconds, sliceTarget = 150, maxResumeAge = 10.days)` | `Stream[IO, OwnershipEvent]` | Keeps the ownership index; one per store |
+
+## Transactions
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `addSignatures(partyId, preparedTransaction, hashingSchemeVersion, signatures: List[PartySignature])` | `TransactionNotified[SignatureSet]` | Verify and record owners' signatures |
+| `rejectTransaction(id, owner: String, reason = None)` | `TransactionNotified[MultisigTransaction]` | An owner (party id) turns it down |
+| `cancelTransaction(id, reason = None)` | `TransactionNotified[MultisigTransaction]` | The application gives an incomplete transaction up |
+| `transactionsByOwner(owner: String, includeDone = false, since = None, limit = None)` | `List[MultisigTransaction]` | What an owner still has to act on |
+| `transactionsOfParty(partyId, includeDone = false, since = None, limit = None)` | `List[MultisigTransaction]` | A party's transactions |
+| `transaction(id)` | `Option[MultisigTransaction]` | One by id, the hex of its hash |
+
+## Model
+
+```scala
+final case class Owner(namespace: String, publicKeysHex: Seq[String], partyId: Option[String] = None)
+
+final case class Proposal(
+  id: String, partyId: String, action: ProposalAction, owners: List[Owner],
+  signingThreshold: Int, governanceThreshold: Int, hosts: List[String], confirmationThreshold: Int,
+  transactions: List[BundleTransaction], rejections: Map[String, Option[String]],
+  state: ProposalState, createdAt: Instant, updatedAt: Instant,
+):
+  def namespace: String
+  def ownersKey: String                  // hash(owners), what the store indexes
+  def from, added, removed, approvers, missingSigners: List[Owner]
+  def signedBy(owner: String): Boolean
+  def toSign(owner: String): List[String]
+  def pending: Boolean                   // Open or Submitting
+
+enum ProposalAction:
+  case Create
+  case ChangeOwners(from: List[Owner], fromThreshold: Int, fromNamespace: …, fromParty: …)
+
+enum ProposalState:
+  case Open
+  case Submitting(token: String, since: Instant)
+  case Submitted
+  case Rejected(owner: String, reason: Option[String])
+  case Failed(reason: String)
+
+final case class OwnerProposal(proposal: Proposal, toSign: List[String])
+
+final case class MultisigPartyStatus(
+  partyId: String, state: PartyState, fromLedger: Boolean, owners: List[Owner],
+  signingThreshold: Int, governanceThreshold: Int, approvedBy: List[Owner],
+  confirmationThreshold: Int, hosts: List[HostApproval], issues: List[String] = Nil, otherKeysHex: …,
+)
+enum PartyState:
+  case Proposed, Signed, AwaitingHosting, Active
+  case Rejected(owner: String, reason: Option[String])
+  case Failed(reason: String)
+final case class HostApproval(participantUid: String, approved: Boolean)
+
+final case class PartySignature(format: String, signature: String, signedBy: String, signingAlgorithmSpec: String)
+final case class PartySignatures(partyId: String, signatures: List[PartySignature])
+
+final case class MultisigTransaction(
+  id: String, partyId: String, preparedTransaction: String, preparedTransactionHash: String,
+  hashingSchemeVersion: String, owners: List[Owner], signingThreshold: Int, governanceThreshold: Int,
+  partySerial: Int, namespaceSerial: Int, signatures: Map[String, PartySignature],
+  rejections: Map[String, Option[String]], state: TransactionState, createdAt: Instant, updatedAt: Instant,
+):
+  def signers, missingSigners: List[Owner]
+  def complete, pending: Boolean
+
+enum TransactionState:
+  case Pending
+  case Rejected(owner: String, reason: Option[String])
+  case Cancelled(reason: Option[String])
+
+enum SignatureSet:
+  case Incomplete(transaction: MultisigTransaction)
+  case Complete(transaction: MultisigTransaction, partySignatures: List[PartySignatures])
+```
+
+## Notifications
+
+```scala
+final case class Notified[A](result: A, notifications: List[Notification])
+final case class Notification(
+  owner: Option[String], ownerNamespace: String, toSign: List[String], partyId: String,
+  action: NotifiedAction, proposal: Proposal, previous: Option[Proposal],
+)
+enum NotifiedAction:
+  case Create(…), ChangeOwners(…), Sign(signer: String), Publish, Reject(owner: String, reason: Option[String])
+
+final case class TransactionNotified[A](result: A, notifications: List[TransactionNotification])
+final case class TransactionNotification(
+  owner: Option[String], ownerNamespace: String, partyId: String,
+  action: TransactionAction, transaction: MultisigTransaction, previous: Option[MultisigTransaction],
+)
+enum TransactionAction:
+  case Sign(signers: List[String]), Reject(owner: String, reason: Option[String]), Cancel(reason: Option[String])
+
+enum OwnershipEvent:
+  case Reset(reason: String)
+  case SnapshotSlice(prefix: String, definitions: Int, took: FiniteDuration)
+  case SnapshotLoaded(at: Instant, effectiveAt: Instant)
+  case Tracked(from: Instant, until: Instant, changed: List[String], removed: List[String])
+```
+
+`Proposal`, `OwnerProposal`, `Notification`, `MultisigTransaction`, `PartySignatures`, and `TransactionNotification` have circe codecs.
+
+## Stores
+
+See [Storage](/multisig/multisig-sdk/storage) for the traits and the contract. In-memory versions: `InMemoryProposalStore.create`, `InMemoryTransactionStore.create`, `InMemoryOwnershipStore.create`, each `IO` of the store.
+
+## Keys
+
+From `commons-keys`:
+
+```scala
+SigningKey.fromSeed(seed: Array[Byte]): SigningKey        // 32 byte Ed25519 private key
+SigningKey.fromSeedHex(seedHex: String): SigningKey
+SigningKey.fromMnemonic(mnemonic: String, passphrase: String, path: CantonPath): SigningKey
+
+key.sign(message: Array[Byte]): Array[Byte]
+key.signBatch(hashes: List[String]): List[(String, String)] // base64 in, base64 pairs out
+key.publicKeyHex: String
+key.seedBytes: Array[Byte]                                   // for a store that persists it
+
+FingerprintHash.compute(key: SigningKey): String             // the key's namespace, from commons-canton-tx
+```
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `InvalidRequest(reason)` | A hint, threshold, owner count, limit, or hashing scheme outside the rules |
+| `NoOwnerKey(partyId)` | An owner with no Ed25519 namespace key on the synchronizer |
+| `RestrictedRootDelegation(partyId, restriction)` | An owner's root delegation cannot sign every mapping |
+| `UnsupportedOwner(partyId, reason)` | An internal party or a multisig party as owner |
+| `UnsupportedParty(partyId, reason)` | A change of a party not in the SDK's shape |
+| `Conflict(id, reason, conflictsWith)` | An open proposal of the same owners or party; a party that changed since; a transaction recorded with this hash |
+| `NotAnOwner(partyId, owner)` | A signature or rejection from a party that is not an owner |
+| `Tampered(partyId, reason)` | A proposal or key that does not check out |
+| `Rejected(partyId, owner, reason)` | A write on a rejected proposal |
+| `Closed(partyId, state)` | A write on a submitted, submitting, or failed proposal |
+| `Unsigned(…)` | `publish` on an incomplete proposal |
+| `NotPrimaryHost(partyId, participantUid)` | A creation submitted from a participant that is not the primary host |
+| `UnknownParty(partyId)` | No multisig party or proposal of that id |
+| `NotVisible(partyId, waitingFor)` | The party did not show within the visibility timeout; the claim is released |
+| `UnknownTransaction(id)` | No multisig transaction of that id |
+| `InvalidSignature(id, signer, reason)` | A signature that does not verify |
+| `TransactionDone(id, state)` | A reject or cancel of a complete, rejected, or cancelled transaction |

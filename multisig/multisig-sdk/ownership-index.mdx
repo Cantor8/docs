@@ -1,0 +1,70 @@
+---
+title: "Ownership index"
+description: "How the Multisig SDK finds the parties an owner owns, including parties other applications created, and how to run the tracker."
+icon: "magnifying-glass"
+---
+
+`partiesByOwner` finds the parties your application's store submitted. Parties that other applications created or changed are only in the synchronizer's topology. The `trackOwnership` stream copies the relevant part of it, every decentralized namespace with its owners, into the ownership store. That is the **ownership index**.
+
+## Run the tracker
+
+```scala
+sdk.trackOwnership(
+  pollInterval = 30.seconds,  // how often to read changes
+  sliceTarget  = 150,         // definitions per snapshot slice
+  maxResumeAge = 10.days,     // older than this, a restart loads a fresh snapshot
+): Stream[IO, OwnershipEvent]
+```
+
+Run one tracker per ownership store, in the background, and log its events:
+
+```scala
+sdk.trackOwnership().evalMap {
+  case OwnershipEvent.Reset(reason)                        => IO.println(s"index reset: $reason")
+  case OwnershipEvent.SnapshotSlice(prefix, n, took)       => IO.println(s"slice $prefix: $n definitions in $took")
+  case OwnershipEvent.SnapshotLoaded(at, effectiveAt)      => IO.println(s"snapshot at $at, effective $effectiveAt")
+  case OwnershipEvent.Tracked(from, until, changed, removed) =>
+    IO.println(s"tracked $from to $until: ${changed.size} changed, ${removed.size} removed")
+}.compile.drain
+```
+
+<Warning>
+  Only one tracker writes to a store. The ownership store is never shared between SDK instances.
+</Warning>
+
+## How it works
+
+<Steps>
+  <Step title="Snapshot">
+    At start, the tracker reads every namespace definition in force, in slices of namespace prefixes sized toward `sliceTarget` definitions each. Slices are saved with no effective date. Once the last slice is in, the latest effective date among them is saved: the index is now complete. On devnet, with about 3,000 namespaces, a full snapshot takes under 20 seconds.
+  </Step>
+  <Step title="Tracking">
+    Every `pollInterval`, it reads the definitions that took effect after the last effective date, applies them, and saves the new last effective date. A poll with nothing new saves nothing.
+  </Step>
+  <Step title="Restart">
+    A run resumes from the last effective date. With none, as after an interrupted snapshot, or with one older than `maxResumeAge`, it clears the store and loads a fresh snapshot.
+  </Step>
+</Steps>
+
+The Admin API is read rather than the Ledger API's topology events, because Canton derives those events from parties' hosting alone: a change of a namespace definition, or of a party's signing keys, emits none.
+
+## What `partiesByOwner` returns
+
+```scala
+sdk.partiesByOwner(owner: String): IO[List[MultisigPartyStatus]]
+```
+
+One entry per party the owner owns, each read from the synchronizer as `partyStatus` reads it:
+
+- the parties this application's store submitted, read one by one, so a party shows before the index has it, and one awaiting its co-hosts shows too;
+- the parties in the owner's namespaces that the index lists, created by any application.
+
+The index holds no parties, only namespaces and their owners. `partiesByOwner` reads an owner's namespaces and their parties when asked, each once. A party of another kind, with keys that are not its owners' root keys, shows as it is, with its `issues`.
+
+<Info>
+  Until the first snapshot completed, the index counts as empty and the store alone answers. The full result needs the tracker running.
+</Info>
+
+## Enterprise Wallet SDK
+
+The wallet's `multisigPartiesOf(owner)` is this call. The wallet's `trackOwnership` is this stream. A keys-only wallet runs no tracker: each home runs its own, and `multisigPartiesOf` asks the homes.

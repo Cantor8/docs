@@ -88,6 +88,58 @@
           "enterprise-wallet/configuration",
           "enterprise-wallet/docker-compose-deployment"
         ]
+      },
+      {
+        "anchor": "Multisig",
+        "icon": "signature",
+        "tag": "BETA",
+        "pages": [
+          "multisig/introduction",
+          "multisig/common-use-cases",
+          {
+            "group": "Understand the design",
+            "pages": [
+              "multisig/concepts",
+              "multisig/lifecycle",
+              "multisig/deployment-topologies"
+            ]
+          },
+          {
+            "group": "Enterprise Wallet SDK",
+            "pages": [
+              "multisig/enterprise-wallet-sdk/basics",
+              "multisig/enterprise-wallet-sdk/installation",
+              "multisig/enterprise-wallet-sdk/parties",
+              "multisig/enterprise-wallet-sdk/transactions",
+              "multisig/enterprise-wallet-sdk/remote-parties",
+              "multisig/enterprise-wallet-sdk/events",
+              "multisig/enterprise-wallet-sdk/http-endpoints",
+              "multisig/enterprise-wallet-sdk/api-reference"
+            ]
+          },
+          {
+            "group": "Multisig SDK",
+            "pages": [
+              "multisig/multisig-sdk/installation",
+              "multisig/multisig-sdk/quick-start",
+              "multisig/multisig-sdk/parties",
+              "multisig/multisig-sdk/transactions",
+              "multisig/multisig-sdk/storage",
+              "multisig/multisig-sdk/shared-store-and-scaling",
+              "multisig/multisig-sdk/ownership-index",
+              "multisig/multisig-sdk/api-reference"
+            ]
+          },
+          {
+            "group": "Deployment guides",
+            "pages": [
+              "multisig/guides/setup-single-app",
+              "multisig/guides/setup-shared-store",
+              "multisig/guides/setup-dedicated-multisig-home"
+            ]
+          },
+          "multisig/limitations"
+        ]
       }
     ]
   },

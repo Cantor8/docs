@@ -1,0 +1,137 @@
+---
+title: "Concepts"
+description: "The terms the multisig pages use: parties, owners, thresholds, proposals, transactions, held and foreign owners, home and remote."
+icon: "book"
+---
+
+This page defines the terms used across the multisig section. Canton basics such as parties, participants, and the synchronizer are summarized first. For Canton identifiers in general, see [Wallet SDK core concepts](/wallet-sdk/core-concepts).
+
+## Canton terms
+
+- **Synchronizer.** Orders the participants' messages and holds the topology they all read: which parties exist, their keys, and which participants host them.
+- **Participant.** A Canton node that hosts parties. Your application talks to one participant through its **Admin API** for topology and its **Ledger JSON API** for transactions.
+- **External party.** A party whose key is held outside the participant, in its owner's wallet. Its transactions are prepared on a participant, signed in the wallet over the transaction's hash, and executed with that signature. This is the Ledger API's interactive submission: `prepare`, then `execute`.
+- **Namespace.** The authority over part of the topology. A key's namespace is its fingerprint. A party id is `hint::<namespace>`. An external party's namespace is its root key's, and holds that party alone.
+- **Topology transaction.** A signed change of one topology mapping. Each mapping has a serial that goes up by one with each change.
+
+## Multisig terms
+
+### Multisig party
+
+A party in a **decentralized namespace** whose owners' keys sign for it. Its id has the same shape as any party id, `hint::<namespace>`, and it works with any Daml workflow like any other external party. The namespace is normally the hash of the owners' namespaces.
+
+### Owner
+
+An existing external party, given by party id, that signs for the multisig party with its root key. Owners can be hosted on any participant and use any wallet. The SDK reads each owner's key from the synchronizer and never holds it.
+
+Two kinds of party cannot be owners:
+
+- **Internal parties**, whose key belongs to the participant. They share one namespace, so they cannot form a real multisig.
+- **Other multisig parties.** Nesting is not supported.
+
+### Thresholds
+
+A multisig party has two thresholds, set apart:
+
+| Threshold | Applies to | Default |
+| --- | --- | --- |
+| **Signing threshold**, M of N | The party's transactions: how many owners sign each one | N |
+| **Governance threshold**, G of N | Changes of the party's owners and thresholds | N |
+
+A treasury may take 2 of 3 to transact and 3 of 3 to replace an owner. Creating the party always takes every owner, whatever the thresholds: Canton requires every owner's namespace for a new decentralized namespace.
+
+### Hosts
+
+The **primary host** is the first of the party's hosting participants. Its application submits the party's creation. **Co-hosts** are further participants; each approves hosting on the synchronizer itself, outside the SDK. The **confirmation threshold** says how many hosts must confirm a transaction.
+
+### Proposal
+
+Every topology transaction a party creation or an owner change needs, built up front, with the owners' signatures collected so far. A proposal waits off the ledger in your application's store until every required signature is in, then goes to the synchronizer in one batch.
+
+A proposal's **approvers** are the owners who sign it: every owner of a creation, and the current, added, and removed owners of a change. A proposal's id is the party id for a creation, and `<party id>#...` for a change.
+
+### Multisig transaction
+
+A prepared transaction of a multisig party with the owners' signatures collected so far. It waits in your application's store until the signing threshold is reached. Then your application executes it through the Ledger API, with all signatures, as it would for any party. The SDK never executes.
+
+### Notification
+
+What every write returns: for each owner a proposal or transaction affects, what changed and what that owner still has to sign. The SDK sends nothing itself. Your application pushes notifications to the owners' wallets, or, with the Enterprise Wallet SDK, reacts to the events it publishes.
+
+### Stores
+
+Three stores your application provides and backs with its own database:
+
+| Store | Holds |
+| --- | --- |
+| Proposal store | Proposals and their signatures until they are submitted |
+| Transaction store | Multisig transactions and their signatures until your application drops them |
+| Ownership store | An index of every decentralized namespace on the synchronizer with its owners |
+
+In-memory versions ship for tests and local runs. See [Storage](/multisig/multisig-sdk/storage) for the contract a persistent store must satisfy.
+
+## Held and foreign owners
+
+These terms come from the Enterprise Wallet SDK, which is both an application and an owner's wallet at once.
+
+- A **held owner** is one whose key is in the wallet's store. The wallet signs for it, but only in a call that names the owner, after your application decided that owner approves.
+- A **foreign owner** is any other owner. Its signatures come back from its own wallet as JSON and are verified against the key published on the synchronizer.
+
+Nothing signs on its own. No event and no incoming signature makes the wallet sign.
+
+## Home and remote parties
+
+Also Enterprise Wallet SDK terms. Every party has exactly one **home**: the wallet whose participant hosts it and, for a multisig party, whose SDK and stores hold its proposals and transactions. The home prepares and executes, keeps the logs, and tracks completions.
+
+In any other wallet that has the party, it is **remote**. A remote party's record says only that it lives elsewhere. An **interconnect** finds the home and forwards every ledger-bound call there, while signing stays in the wallet that holds the key.
+
+A wallet that holds owners' keys and hosts no multisig party is a **keys-only wallet**. A wallet that hosts multisig parties and holds no keys is a **keyless multisig home**, or **multisig home** for short. See [Deployment topologies](/multisig/deployment-topologies).
+
+## Under the hood
+
+A multisig party is three topology mappings on the synchronizer, signed by the owners:
+
+| Mapping | What it says | Who signs |
+| --- | --- | --- |
+| `NamespaceDelegation`, one per owner | The owner's root key may sign for the owner's namespace | That owner. Added only where Canton created the owner without one. |
+| `DecentralizedNamespaceDefinition` | The party's namespace is owned by these namespaces, at the governance threshold G | Every owner |
+| `PartyToParticipant` | The party is hosted by these participants, and the owners' keys are its signing keys at the signing threshold M | Every owner and the primary host |
+
+```mermaid
+flowchart TB
+  subgraph owners["Owners, each an external party with its own root key"]
+    A["Alice<br/>namespace A"]
+    B["Bob<br/>namespace B"]
+    C["Carol<br/>namespace C"]
+  end
+  NS["DecentralizedNamespaceDefinition<br/>owners A, B, C<br/>governance threshold G = 3"]
+  PTP["PartyToParticipant<br/>treasury::hash(A,B,C)<br/>hosts P1 (primary), P2<br/>signing keys A, B, C<br/>signing threshold M = 2"]
+  A --> NS
+  B --> NS
+  C --> NS
+  NS --> PTP
+```
+
+The governance threshold is the namespace's threshold: a change of the namespace definition or of the party needs G owners' namespaces. The signing threshold is the party's signing keys' threshold: an execute needs M signatures over the transaction's hash. The two are independent, which is why the SDK keeps them apart.
+
+When the owners' own namespace is already taken on the synchronizer, for example by an earlier party of the same owners whose owners have since changed, the SDK founds a random namespace with a throwaway key. That key signs at creation and is never stored. The party then has a random namespace instead of `hash(owners)`. Nothing else changes.
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Approver | An owner who signs a proposal |
+| Co-host | A hosting participant other than the primary host |
+| Foreign owner | An owner whose key is not in this wallet |
+| Governance threshold | How many owners approve a change of owners or thresholds |
+| Held owner | An owner whose key is in this wallet |
+| Home | The one wallet that hosts a party and runs its SDK writes |
+| Interconnect | The Enterprise Wallet SDK component that finds a remote party's home |
+| Keys-only wallet | A wallet with owners' keys and no multisig parties of its own |
+| Multisig home | A wallet that hosts multisig parties, with or without keys |
+| Owner | An external party that signs for a multisig party with its root key |
+| Primary host | The first hosting participant; its application submits the creation |
+| Proposal | A party creation or owner change waiting for signatures |
+| Remote party | A party whose home is another wallet |
+| Signing threshold | How many owners sign a transaction |
+| Throwaway key | A key the SDK generates to found a random namespace, never stored |

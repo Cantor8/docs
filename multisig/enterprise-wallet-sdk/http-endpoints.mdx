@@ -1,0 +1,133 @@
+---
+title: "HTTP endpoints"
+description: "The interconnect API the Enterprise Wallet SDK ships, for an application that serves it so other wallets can reach the parties it hosts."
+icon: "globe"
+---
+
+The library runs no server, but it defines the HTTP endpoints that other wallets call at a party's home, as tapir endpoints with their OpenAPI definitions. An application that is a home for other wallets serves them with an interpreter of its choice. A keys-only wallet needs no server at all.
+
+<Info>
+  These endpoints are the **interconnect** between wallets. They are not a user-facing API: a valid token admits any call, and every call names its owner or signers explicitly. Put your own authorization in front of them if users reach them.
+</Info>
+
+## Serve the API
+
+`InterconnectApi.serverEndpoints(wallet, validator, tokens)` gives the endpoints served by the wallet, for callers whose tokens the validator admits. The token endpoints are served when the wallet's `TokenStandard` is given. The events socket is apart, since it needs the bus and a websocket-capable interpreter.
+
+```scala
+/** Serve the interconnect API and the events socket. */
+def serve(wallet: EnterpriseWallet, events: WalletEventBus, tokens: TokenStandard, validator: JwtValidator)
+  : IO[Unit] =
+  val routes  = Http4sServerInterpreter[IO]().toRoutes(
+    InterconnectApi.serverEndpoints(wallet, validator, tokens = Some(tokens)),
+  )
+  val sockets = Http4sServerInterpreter[IO]().toWebSocketRoutes(
+    InterconnectApi.webSocketServerEndpoints(wallet, events, validator),
+  )
+  EmberServerBuilder
+    .default[IO]
+    .withHost(ipv4"0.0.0.0")
+    .withPort(port"8080")
+    .withHttpWebSocketApp(ws => (routes <+> sockets(ws)).orNotFound)
+    .build
+    .useForever
+```
+
+`InterconnectApi.endpoints` and `InterconnectApi.webSocketEndpoints` are the definitions, for the OpenAPI and AsyncAPI documents your application generates.
+
+## Authentication
+
+`JwtValidator` from scala-commons checks that the bearer token is signed by a key of the configured JWKS, uses an accepted algorithm and type, names the audience, and is current. Nothing finer: a valid token may make any call.
+
+```scala
+/** Tokens the home accepts: signed by a key of the IdP's JWKS, for this audience. */
+def validator(client: Client[IO]): IO[JwtValidator] =
+  JwtValidator.make(client, JwtConfig(
+    jwks = JwksConfig(
+      uri             = uri"https://idp.example.com/.well-known/jwks.json",
+      ttl             = 1.hour,
+      refetchInterval = 5.minutes,
+      fetchTimeout    = 10.seconds,
+    ),
+    audience   = Audience.AnyOf(List("multisig-home")),
+    issuer     = Some("https://idp.example.com/"),
+    algorithms = List(SigningAlgorithm.RS256),
+    clockSkew  = 30.seconds,
+  ))
+```
+
+Scope tokens to the home with `aud` and keep them short. Signatures are verified at the home against the owner's key on the synchronizer, so a stolen token lets an attacker prepare, list, and reject, not approve.
+
+## Rules every endpoint follows
+
+- **Base path** `/v1`, bearer token in `Authorization`.
+- **Local parties only.** The party an endpoint resolves to, from the path or from the proposal or transaction named, must be at home here. A remote one is refused with `NotLocal` (422) before the wallet is asked. So a forwarded call never travels further than the home, and two wallets that are each other's homes cannot loop.
+- **Owners and signers are named.** Nothing is taken from the token. `proposeMultisigParty` and `proposeOwnerChange` only propose: each owner approves in its own wallet, and its signatures arrive through `submitProposalSignatures`.
+- **Errors** come back as JSON with `code` and `message`. The status is the wallet error's: 404 for an unknown party, 409 for a conflict, 422 for a refused call, 501 when the wallet has no multisig SDK, 502 when a home is unreachable.
+
+## Endpoints
+
+### Parties and contracts
+
+| Method | Path | Call |
+| --- | --- | --- |
+| `GET` | `/v1/parties/{partyId}` | `partyStatus` |
+| `POST` | `/v1/parties/{partyId}/active-contracts` | `activeContracts` |
+
+### Transactions
+
+| Method | Path | Call |
+| --- | --- | --- |
+| `POST` | `/v1/parties/{partyId}/external/prepare` | `externalPrepare` |
+| `POST` | `/v1/parties/{partyId}/external/execute` | `externalExecute`, with `signatures` |
+| `GET` | `/v1/parties/{partyId}/commands/{commandId}` | `mayHaveLanded` |
+| `GET` | `/v1/completions?party=…&since=…&limit=…` | `completionsOf` |
+
+The execute request carries `preparedTxB64`, `hashingSchemeVersion`, `hashB64`, and a list of `OwnerSignature` objects, each with `signer` and `signatureB64`.
+
+### Multisig parties and proposals
+
+| Method | Path | Call |
+| --- | --- | --- |
+| `POST` | `/v1/multisig/parties` | `proposeMultisigParty` (proposes only) |
+| `GET` | `/v1/multisig/parties?owner=…` | `multisigPartiesOf` |
+| `GET` | `/v1/multisig/parties/{partyId}` | `multisigParty` |
+| `PUT` | `/v1/multisig/parties/{partyId}` | `addMultisigParty` |
+| `POST` | `/v1/multisig/parties/{partyId}/owner-changes` | `proposeOwnerChange` (proposes only) |
+| `GET` | `/v1/multisig/parties/{partyId}/proposals` | `proposalsOfParty` |
+| `POST` | `/v1/multisig/parties/{partyId}/transactions/reject` | `rejectTransaction` |
+| `GET` | `/v1/multisig/transactions?owner=…&since=…&limit=…` | `pendingTransactions` |
+| `GET` | `/v1/multisig/transactions/by-party?party=…&filter=…&since=…&limit=…` | `transactionsOfParties` |
+| `GET` | `/v1/multisig/proposals?owner=…&since=…&limit=…` | `pendingProposals` |
+| `GET` | `/v1/multisig/proposals/{proposalId}` | `proposal` |
+| `POST` | `/v1/multisig/proposals/{proposalId}/signatures` | `submitProposalSignatures` |
+| `POST` | `/v1/multisig/proposals/{proposalId}/reject` | `rejectProposal` |
+| `POST` | `/v1/multisig/proposals/{proposalId}/publish` | `publishProposal` |
+
+The propose request carries `hint`, `owners`, `signingThreshold`, `governanceThreshold`, and optional `coHosts` and `confirmationThreshold`. The signatures request carries `owner` and a list of `hashB64` and `signatureB64` pairs. A reject request carries `owner` and an optional `reason`.
+
+### Tokens
+
+Served when the wallet's token standard is given. These three generic endpoints carry every token write of a remote party: the home prepares, the calling wallet signs, the home executes or releases.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/v1/parties/{partyId}/tokens/prepare` | The home reads, reserves holdings, asks its registries, prepares and logs the call |
+| `POST` | `/v1/parties/{partyId}/tokens/execute` | The home executes the commands the caller signed |
+| `POST` | `/v1/parties/{partyId}/tokens/release` | The home drops what it reserved for a command the caller will not sign |
+
+### Events socket
+
+`GET /v1/events?party=…&owner=…&since=…` opens a websocket. Once open, it subscribes to the bus for the parties and owners, sends the parties' multisig transactions and completions and the owners' pending proposals written at or after `since`, ordered by time, then the live events as they come. Each listing can take its own start with `transactionsSince`, `completionsSince`, and `proposalsSince`.
+
+A proposal goes to its approvers only, listed or live, and live only when its party is local here, so two wallets reading each other's sockets do not pass it back and forth. On an error the socket sends a frame with `status`, `code`, and `message`, then closes: with 1013 when the subscriber fell behind, and 1008 when the token expired. The caller opens it again from its cursors.
+
+## Calling the API
+
+`InterconnectApiClient(client, baseUri, tokens)` is the client of the API, one method per endpoint. The interconnect makes one per home. Your application rarely calls it directly: the `home` argument of `proposeMultisigParty` takes one, so a keys-only wallet can propose a party at a named home.
+
+```scala
+/** The home's API client, for proposing there. */
+def homeApi(client: Client[IO]): InterconnectApiClient =
+  InterconnectApiClient(client, uri"https://multisig-home.example.com", BearerToken("<token>"))
+```

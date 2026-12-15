@@ -1,0 +1,71 @@
+---
+title: "Shared store and scaling"
+description: "How several SDK instances share one proposal and transaction store, and what that enables."
+icon: "server"
+---
+
+Two applications, or several instances of one, can run the multisig SDK against the same participant and share the proposal store and the transaction store. This is what makes two things possible:
+
+- **Horizontal scaling.** Replicas of one application behind one URL, each with its own SDK instance.
+- **No dedicated multisig application.** Several applications on one participant each run the SDK against the shared store, instead of one of them being the home that the others reach over HTTP.
+
+The SDK holds no locks of its own. Every write is the store's atomic modify, and the row is the lock. Three mechanisms make sharing safe.
+
+## Submission claim and lease
+
+A proposal is submitted to the synchronizer once, by one instance. Before an instance submits, it claims the proposal inside the store's atomic modify by setting its state to `Submitting(token, since)`, with a random token per attempt.
+
+- While the claim holds, no instance on the store submits, rejects, or replaces the proposal.
+- The instance that holds the claim settles it, to `Submitted` or `Failed`, only while the token still matches. A settle with another token changes nothing.
+- A transient failure, such as the Admin API being down, releases the claim back to `Open`, so `publish` can retry at once.
+- The lease is **twice the visibility timeout**. Once it passed, as after an instance that crashed mid-submission, `publish` claims the proposal again under a new token.
+
+<Warning>
+  Every SDK instance sharing a store must use the same `visibilityTimeout`. The lease is derived from it, not configured separately. The default is 60 seconds.
+</Warning>
+
+A proposal being submitted shows as `Signed` in the party status and among the open proposals, with nothing left to sign.
+
+## Store-enforced uniqueness
+
+The store, not the SDK, refuses a second open creation of the same owners and a second open change of the same party. Two instances that propose the same party at the same time cannot both store a proposal: one wins, and the other gets the stored proposal back, exactly as a repeat would. Two instances that propose different changes of one party get a `Conflict` on the second.
+
+This holds because the rule is in the write itself. In PostgreSQL it is two partial unique indexes. See [Storage](/multisig/multisig-sdk/storage#proposal-store).
+
+## Serial-ordered owners on transactions
+
+A transaction's owners and thresholds are read from the synchronizer on every signature. Two instances may read them on either side of an owner change. Each transaction keeps the serials of the topology mappings its owners came from, and a write applies a newer read only where its serial is higher. So an instance that read the owners before a change cannot write them back over one that read them after. Both signatures are kept, and the change counts.
+
+## What is not shared
+
+The **ownership store** is one per `trackOwnership` stream. Only one tracker writes to it. With replicas, run one tracker and give the others read access to its store, or let each replica keep its own index.
+
+## Cross-participant signing
+
+Owners can sign through an SDK on another participant, as long as that SDK shares the proposal store or the signatures are relayed to it. A creation can only be submitted by the primary host's SDK: an SDK on another participant that takes the last signature stores it and returns `NotPrimaryHost`. The primary host's application then calls `publish`. An owner change has no host signature, so whichever SDK takes the last signature submits it.
+
+## Paging across instances
+
+Listings return rows with `updatedAt >= since`, ordered by `(updatedAt, id)`. Each write's `updatedAt` is its instance's clock when the write started, and it commits later. A reader that follows a listing asks again from the last `updatedAt` it saw, less a lag. The lag must exceed:
+
+- the longest store write, from start to commit, retries included;
+- the largest clock skew between instances, since an instance whose clock is behind stamps its writes in the past of the others'.
+
+Keep the instances' clocks synchronized with NTP and take a lag of a few seconds over both. A row written again later shows again; a reader with too short a lag misses a write for good.
+
+## With the Enterprise Wallet SDK
+
+The wallet adds two things that replicas must also share:
+
+- **The wallet store**, which holds the prepare and execute logs, completions, reservations, and party records.
+- **The event bus.** The in-memory bus serves one JVM. Replicas back `WalletEventBus` with something they share, such as PostgreSQL `LISTEN/NOTIFY` or Kafka, so a subscriber on one replica sees writes made on another.
+
+Run one `trackCompletions`, one `settleExpired`, and one `trackOwnership` per store.
+
+## Checklist
+
+- One proposal store and one transaction store, shared by every instance.
+- The same `visibilityTimeout` on every instance.
+- One ownership store per `trackOwnership` stream, and one tracker per store.
+- Clocks on NTP, and a reader lag of a few seconds.
+- With the Enterprise Wallet SDK: a shared event bus, and one instance per stream.

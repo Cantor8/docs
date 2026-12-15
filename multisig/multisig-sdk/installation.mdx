@@ -1,0 +1,87 @@
+---
+title: "Installation"
+description: "Add the Multisig SDK to an sbt build and build it on your participant's Admin API and your stores."
+icon: "download"
+---
+
+Use the Multisig SDK on its own when your application is not a wallet built on the Enterprise Wallet SDK: a standalone service, a custody platform with its own transaction pipeline, or a special setup. The SDK handles everything that is multisig-specific and nothing else.
+
+| The SDK does | Your application does |
+| --- | --- |
+| Builds a party's topology transactions | Authenticates the owners and exposes its own API to them |
+| Collects and verifies owners' signatures | Pushes notifications to the owners' wallets |
+| Submits the topology to the synchronizer | Prepares and executes transactions through the Ledger API |
+| Verifies signatures over prepared transactions | Tracks completions, expiry, and retention |
+| Keeps the ownership index | Backs the three stores with a database |
+
+## Requirements
+
+- **Scala 3.7 and Java 21.** The SDK uses Cats Effect `IO`, fs2, and circe. Crypto uses the JDK only.
+- **A Canton 3.6 participant** whose **Admin API** your application can reach. The SDK needs its topology read and write services, its identity, and its synchronizer connectivity. The Ledger API is your application's, for prepare and execute.
+- **A GitHub token** with `read:packages` for the two registries.
+
+## Add the dependency
+
+```scala build.sbt
+resolvers += "GitHub Package Registry (multisig-sdk)" at
+  "https://maven.pkg.github.com/cantor8/multisig-sdk"
+resolvers += "GitHub Package Registry (scala-commons)" at
+  "https://maven.pkg.github.com/cantor8/scala-commons"
+
+credentials += Credentials(
+  "GitHub Package Registry", "maven.pkg.github.com", "token", sys.env("GITHUB_TOKEN"),
+)
+
+libraryDependencies += "tech.cantor8" %% "multisig-sdk" % "0.4.0"
+```
+
+The SDK brings three scala-commons modules at the same version: `commons-canton-admin` for the Admin API client, `commons-canton-tx` for Canton's hashes, and `commons-keys` for Ed25519 keys.
+
+## Build the SDK
+
+```scala
+import cantor8.commons.canton.admin.{ AdminApiConfig, CantonAdmin }
+import cantor8.multisig.MultisigSdk
+import cantor8.multisig.store.{ InMemoryOwnershipStore, InMemoryProposalStore, InMemoryTransactionStore }
+import cats.effect.IO
+
+val adminToken: IO[Option[String]] = IO.pure(Some("<admin token>")) // None when the Admin API has no auth
+
+CantonAdmin.resource(AdminApiConfig("https://participant:5002"), adminToken).use { admin =>
+  for
+    synchronizers <- MultisigSdk.connectedSynchronizers(admin)
+    proposals     <- InMemoryProposalStore.create
+    transactions  <- InMemoryTransactionStore.create
+    ownership     <- InMemoryOwnershipStore.create
+    sdk            = MultisigSdk(admin, synchronizers.head.id, proposals, transactions, ownership)
+    // keep the ownership index in the background; one per ownership store
+    _             <- sdk.trackOwnership().compile.drain.start
+  yield sdk
+}
+```
+
+| Argument | Role |
+| --- | --- |
+| `admin` | The Admin API of the participant this SDK talks to, the primary host of the parties it creates |
+| `synchronizerId` | One of the participant's connected synchronizers. A participant connected to one has one. |
+| `store`, `transactions`, `ownership` | The three stores. In-memory versions are for tests and local runs. See [Storage](/multisig/multisig-sdk/storage). |
+| `pollInterval` | How often a submission reads the synchronizer back while it waits for the party to show. Default 500 ms. |
+| `visibilityTimeout` | How long a submission waits before failing with `NotVisible`. Default 60 s. Twice this is the lease of a submission claim, so every instance sharing a store uses the same value. |
+
+`MultisigSdk` is a trait, so your tests can implement it themselves.
+
+## What runs in the background
+
+Only one stream: `trackOwnership`, which keeps the ownership index that `partiesByOwner` reads. Run one per ownership store. Everything else happens inside the calls your application makes. There is no retry loop and no scheduler: every call is safe to repeat, and your application decides when.
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Quick start" icon="rocket" href="/multisig/multisig-sdk/quick-start">
+    Create a 2-of-3 party, sign it, check its status, and run one transaction.
+  </Card>
+
+  <Card title="Storage" icon="database" href="/multisig/multisig-sdk/storage">
+    The store contract and a PostgreSQL recipe.
+  </Card>
+</CardGroup>

@@ -1,0 +1,168 @@
+---
+title: "Lifecycle"
+description: "How a multisig party is created, how its transactions are signed and executed, and how its owners change."
+icon: "arrows-spin"
+---
+
+Three flows cover everything a multisig party does. Each is a sequence of signatures collected off the ledger, followed by one submission.
+
+## Creating a party
+
+Alice, Bob, and Carol create `treasury`, 2 of 3 to transact, hosted by participant P1. A creation needs every owner's signature, in any order.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as Alice's wallet
+  actor B as Bob's wallet
+  actor C as Carol's wallet
+  participant App as Your application
+  participant S as Proposal store
+  participant P1 as P1 Admin API
+  participant Sync as Synchronizer
+
+  A->>App: propose treasury, owners Alice, Bob, Carol, signing threshold 2
+  App->>P1: read the owners' keys, generate the topology transactions
+  App->>S: save the proposal: Open, no signatures
+  App-->>B: notification: proposal to sign
+  App-->>C: notification: proposal to sign
+  A->>App: Alice's signatures over the proposal's hashes
+  App->>S: verify and store
+  B->>App: Bob's signatures
+  App->>S: verify and store
+  C->>App: Carol's signatures
+  App->>S: verify and store: complete, claimed for submission
+  App->>P1: P1 signs as host, adds the whole batch
+  P1->>Sync: topology transactions
+  App->>S: mark Submitted
+  Note over A,Sync: treasury is Active
+```
+
+<Steps>
+  <Step title="Propose">
+    Your application names the hint, the owners, the thresholds, and any co-hosts. The SDK reads the owners' keys from the synchronizer, builds every topology transaction, and saves the proposal as **Open**. Nothing has reached the ledger.
+  </Step>
+  <Step title="Each owner checks and signs">
+    Each owner's wallet verifies the proposal against its own transactions, so an owner signs exactly what the proposal shows, then signs the hashes with its root key. The signatures go back to your application, which verifies and stores them. A wallet that runs the SDK does the check in one pure call; a wallet without the SDK signs the hashes listed in its notification.
+  </Step>
+  <Step title="The last signature submits">
+    The signature that completes the proposal claims it in the store, so no other instance submits it twice. If this participant is the primary host, the SDK signs as host and adds the whole batch to the synchronizer in one call. Otherwise the primary host's application publishes it.
+  </Step>
+  <Step title="Co-hosts approve">
+    With co-hosts, the party waits as **AwaitingHosting** until each co-host approves hosting on the synchronizer, outside the SDK. Then it is **Active**.
+  </Step>
+</Steps>
+
+Any owner can reject an open proposal. One rejection ends a creation, since a creation needs every owner. A rejected party can be proposed again under the same id.
+
+### Proposal states
+
+| State | Meaning |
+| --- | --- |
+| `Open` | Taking signatures, or complete and waiting to be submitted |
+| `Submitting` | Complete and being added to the synchronizer by one SDK instance |
+| `Submitted` | Canton accepted the topology |
+| `Rejected` | Too few owners are left to complete it |
+| `Failed` | It can never be submitted, for example because the party changed since it was proposed |
+
+### Party states
+
+What `partyStatus` reports, from the store until submitted and from the synchronizer after:
+
+| State | Source | Meaning |
+| --- | --- | --- |
+| `Proposed` | Store | Some owners have not signed yet |
+| `Signed` | Store | Every owner has signed; not yet submitted, or being submitted |
+| `Rejected` | Store | An owner turned the proposal down |
+| `Failed` | Store | The proposal can never be submitted |
+| `AwaitingHosting` | Synchronizer | Submitted; some co-hosts have not approved yet |
+| `Active` | Synchronizer | The party is effective |
+
+In the Enterprise Wallet SDK, the first four map to the wallet's `Pending` and `Failed` party statuses, `AwaitingHosting` to `Pending`, and `Active` to `Hosted`.
+
+## Executing a transaction
+
+Alice and Bob transfer from `treasury`. Each owner's wallet signs the prepared transaction's hash. Once the signatures reach the signing threshold, your application executes the transaction through the Ledger API, as for any party.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as Alice's wallet
+  actor B as Bob's wallet
+  participant App as Your application
+  participant T as Transaction store
+  participant P1 as P1 Ledger API
+
+  A->>App: transfer from treasury
+  App->>P1: prepare, actAs treasury
+  P1-->>App: prepared transaction and its hash
+  App-->>A: prepared transaction and its hash
+  A->>A: recompute the hash, sign with Alice's key
+  A->>App: Alice's signature
+  App->>T: verify against the party's keys and threshold: 1 of 2, Incomplete
+  App-->>B: notification: transaction to sign
+  B->>B: recompute the hash, sign with Bob's key
+  B->>App: Bob's signature
+  App->>T: 2 of 2: Complete, with the party's signatures
+  App->>P1: execute with both signatures
+  P1-->>App: completion
+  App->>T: drop the transaction when done
+```
+
+<Steps>
+  <Step title="Prepare">
+    Your application prepares the commands as the multisig party through the Ledger API, with a maximum record time long enough for the slowest owner. The SDK takes no part.
+  </Step>
+  <Step title="Each owner checks and signs">
+    Each owner's wallet recomputes the hash from the prepared transaction, inspects what the transaction does, and signs the hash. Your application hands each signature to the SDK, which verifies it against the party's signing keys and threshold as the synchronizer holds them now.
+  </Step>
+  <Step title="Execute at the threshold">
+    While fewer than M owners have signed, the result is **Incomplete** and nothing is sent. The signature that reaches M makes it **Complete** and returns the party's full signature set. Your application executes with it. A late signature still adds up: Canton accepts more signatures than the threshold.
+  </Step>
+  <Step title="Settle">
+    Whether the transaction was committed, expired, or given up is your application's to know, as for any party. The SDK does not track it and never deletes. Your application drops the transaction from its store when it is done with it.
+  </Step>
+</Steps>
+
+Two things can end a transaction early:
+
+- **Rejection.** An owner turns it down. Its signature is taken out. Once the owners left cannot reach the threshold, the transaction is rejected and takes no more signatures. A complete transaction cannot be rejected: its signatures are already out.
+- **Cancellation.** Your application gives up on an incomplete transaction, typically once its maximum record time passed. The Enterprise Wallet SDK does this for you in its expiry pass.
+
+### Two approval patterns
+
+Which one fits depends on whether your owners approve an intent or the exact bytes.
+
+<Tabs>
+  <Tab title="Approve the intent, sign at the end">
+    Your application collects approvals of the commands in its own process, through its UI or a policy engine. Then one call prepares, signs with every approving held key, and executes. Nothing waits on the ledger. This fits a treasury whose owner keys are all held in one wallet.
+  </Tab>
+  <Tab title="Approve the prepared bytes">
+    Your application prepares with a long maximum record time, then one execute call per approval, as each owner's signature arrives. Foreign owners sign in their own wallets. If time runs out, the transaction expires and is cancelled. This fits co-custody and owners in other organizations.
+  </Tab>
+</Tabs>
+
+## Changing owners
+
+An owner change adds owners, removes owners, and sets both thresholds, in any combination. Swapping an owner's key is one change: remove the old owner, add the new one. The party keeps its id, its hosts, and its confirmation threshold.
+
+<Steps>
+  <Step title="Propose the change">
+    Your application names the owners to add and remove and both thresholds, the ones to keep included. The SDK builds a new `PartyToParticipant` and a new namespace definition, each at the serial after the current one.
+  </Step>
+  <Step title="Approvers sign">
+    Every added owner signs, plus G of the current owners, removed ones included. A removed owner can sign or reject like any current owner, but cannot stop the change alone. Rejecting a change takes more than N minus G of the current owners, or one added owner.
+  </Step>
+  <Step title="The last signature submits">
+    No host signs, since the hosts stay. Whichever instance takes the last signature submits the change. A change of a party that changed since it was proposed fails on submission, with a conflict, and is marked `Failed`.
+  </Step>
+</Steps>
+
+A store holds at most one open change per party. Proposing the same change again returns it; proposing a different one while it is open is a conflict.
+
+## What is always true
+
+- **Idempotent.** Every call is safe to repeat. Proposing the same party again returns the stored proposal. Executing again sends the same transaction, and the node deduplicates by command id.
+- **Owners are read fresh.** The owners and thresholds come from the synchronizer on every signature, so an owner change counts at once. A removed owner's signatures are dropped.
+- **Signatures are redacted.** Proposals and incomplete transactions come back with the owners' signatures blanked, so no owner can gather the others' signatures and execute outside your application. A complete transaction is the exception, since your application must execute it.
+- **Keys stay where they are.** The SDK holds no keys. Owners sign in the wallet that holds their key, and only signatures travel.

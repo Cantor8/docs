@@ -1,0 +1,166 @@
+---
+title: "Installation"
+description: "Add the Enterprise Wallet SDK to an sbt build, build the multisig SDK on your participant's Admin API, and wire it into the wallet."
+icon: "download"
+---
+
+## Requirements
+
+- **Scala 3.7 and Java 21.** Both libraries are published for Scala 3 and use Cats Effect `IO`.
+- **A Canton 3.6 participant** with its JSON Ledger API and its **Admin API** reachable from your application. Multisig needs the Admin API for topology reads and writes. A participant whose Admin API you cannot reach can still run the wallet without multisig, or as a keys-only wallet.
+- **Ledger API user rights.** The wallet's ledger user needs `CanExecuteAs` on each multisig party it prepares and executes for, and `CanReadAsAnyParty` for the completions stream, as for any external party.
+- **A GitHub token** with `read:packages`, since the libraries are published to GitHub Packages. Ask the C8 team for access to the three registries.
+
+## Add the dependencies
+
+```scala build.sbt
+resolvers += "GitHub Package Registry (enterprise-wallet-sdk)" at
+  "https://maven.pkg.github.com/cantor8/enterprise-wallet-sdk"
+resolvers += "GitHub Package Registry (multisig-sdk)" at
+  "https://maven.pkg.github.com/cantor8/multisig-sdk"
+resolvers += "GitHub Package Registry (scala-commons)" at
+  "https://maven.pkg.github.com/cantor8/scala-commons"
+
+credentials += Credentials(
+  "GitHub Package Registry", "maven.pkg.github.com", "token", sys.env("GITHUB_TOKEN"),
+)
+
+libraryDependencies ++= Seq(
+  "tech.cantor8" %% "enterprise-wallet-sdk" % "0.1.0",
+  "tech.cantor8" %% "multisig-sdk"          % "0.4.0",
+)
+```
+
+The Enterprise Wallet SDK depends on the multisig SDK and on scala-commons at matching versions. Keep the multisig SDK at the version the wallet was built against, 0.4.0 for wallet 0.1.0, so dependency eviction does not pick a newer one.
+
+You also need an HTTP client and a websocket client for the Ledger API. The samples use http4s Ember and the JDK websocket client:
+
+```scala build.sbt
+libraryDependencies ++= Seq(
+  "org.http4s" %% "http4s-ember-client"    % "0.23.36",
+  "org.http4s" %% "http4s-jdk-http-client" % "0.10.0",
+)
+```
+
+## Wire multisig into the wallet
+
+Your application builds the multisig SDK itself, on the participant's Admin API and the three stores, and passes it to the wallet. The sample below is a complete service skeleton: the clients, the SDK, the wallet, the token standard, and the streams the application runs.
+
+```scala TreasuryService.scala
+import java.time.Duration
+
+import scala.concurrent.duration.*
+
+import cantor8.commons.canton.admin.{ AdminApiConfig, CantonAdmin }
+import cantor8.commons.canton.ledger.LedgerWsEndpointsImpl
+import cantor8.enterprisewallet.{ EnterpriseWallet, TokenStandard, WalletEventBus }
+import cantor8.enterprisewallet.store.InMemoryWalletStore
+import cantor8.multisig.MultisigSdk
+import cantor8.multisig.store.{ InMemoryOwnershipStore, InMemoryProposalStore, InMemoryTransactionStore }
+import cats.effect.{ IO, IOApp }
+import cats.syntax.all.*
+import org.http4s.ember.client.EmberClientBuilder
+import org.http4s.implicits.*
+import org.http4s.jdkhttpclient.JdkWSClient
+import splice.ledger.apis.DefaultApiEndpointsImpl
+import splice.ledger.models.*
+
+object TreasuryService extends IOApp.Simple:
+
+  // Tokens for the participant's APIs: your application issues and renews them.
+  val ledgerToken: IO[_Authorization.Bearer] = IO.pure(_Authorization.Bearer("<ledger token>"))
+  val adminToken: IO[Option[String]]         = IO.pure(Some("<admin token>"))
+
+  def run: IO[Unit] =
+    val resources = for
+      client   <- EmberClientBuilder.default[IO].build
+      wsClient <- JdkWSClient.simple[IO]
+      admin    <- CantonAdmin.resource(AdminApiConfig("https://participant:5002"), adminToken)
+    yield (client, wsClient, admin)
+
+    resources.use { (client, wsClient, admin) =>
+      val ledger   = DefaultApiEndpointsImpl[IO](uri"https://participant/json", httpClient = client)
+      val ledgerWs = LedgerWsEndpointsImpl(uri"https://participant/json", Nil, wsClient)
+      for
+        // The multisig SDK: the participant's Admin API, its synchronizer, and the three stores.
+        // In-memory stores are for tests and local runs; see Storage for persistent ones.
+        synchronizers <- MultisigSdk.connectedSynchronizers(admin)
+        synchronizerId = synchronizers.head.id
+        proposals     <- InMemoryProposalStore.create
+        transactions  <- InMemoryTransactionStore.create
+        ownership     <- InMemoryOwnershipStore.create
+        multisig       = MultisigSdk(admin, synchronizerId, proposals, transactions, ownership)
+
+        // The wallet, with multisig enabled.
+        store  <- InMemoryWalletStore.create
+        events <- WalletEventBus.inMemory(maxQueued = 1000)
+        wallet  = EnterpriseWallet(
+          ledger, ledgerWs, ledgerToken, store, events, synchronizerId, migrationId = 0L,
+          txTimeout = Some(Duration.ofMinutes(5)),
+          multisig  = Some(multisig),
+        )
+        tokens = TokenStandard(wallet, store, client, registries = Map.empty)
+
+        // The streams the application runs; restart each when it fails.
+        _ <- List(
+          wallet.trackParties.compile.drain,
+          wallet.trackCompletions.compile.drain,
+          wallet.settleExpired(batchSize = 50, delay = 30.seconds).compile.drain,
+          wallet.trackOwnership().compile.drain,
+          tokens.react().compile.drain,
+        ).parSequence_
+      yield ()
+    }
+```
+
+<Note>
+  The in-memory stores lose everything on restart. For anything beyond a local run, implement the three multisig stores and the wallet store on your database. See [Storage](/multisig/multisig-sdk/storage).
+</Note>
+
+## What each piece does
+
+<AccordionGroup>
+  <Accordion title="MultisigSdk">
+    Takes the participant's Admin API, the synchronizer id, and the three stores. Two optional settings: `pollInterval`, how often a submission reads the synchronizer back while it waits for the party to show (500 ms), and `visibilityTimeout`, how long it waits before failing (60 s). Twice the visibility timeout is the lease of a submission claim, so every instance sharing a store uses the same value.
+
+    `MultisigSdk.connectedSynchronizers(admin)` lists the participant's synchronizers. A participant connected to one has one.
+  </Accordion>
+
+  <Accordion title="EnterpriseWallet">
+    Takes the Ledger API clients and token, the wallet store, the event bus, the synchronizer and migration ids, and the optional `multisig` and `interconnect`. `txTimeout` sets the maximum record time of a prepare call that gives none.
+  </Accordion>
+
+  <Accordion title="TokenStandard">
+    The CIP-56 calls. It takes the wallet, the store, an HTTP client for the instrument registries, and the registry base URL per instrument. Add the USDC bridge, the batch workflow, or the swap workflow as needed.
+  </Accordion>
+
+  <Accordion title="Streams">
+    The library runs no loops of its own. Run each stream once per store, and call it again when it fails:
+
+    - `trackParties` moves pending parties on, multisig parties included.
+    - `trackCompletions` saves completions from the participant.
+    - `settleExpired` cancels multisig transactions that did not reach the threshold by their maximum record time and logs them as expired.
+    - `trackOwnership` keeps the ownership index that `multisigPartiesOf` reads.
+    - `tokens.react` releases reserved holdings when completions arrive.
+  </Accordion>
+</AccordionGroup>
+
+## Tokens
+
+The ledger token is any bearer token the participant's Ledger API accepts for your ledger user. The Admin API token is what the participant's Admin API expects, or `None` when it runs without authentication. Both are `IO` values, so your application can renew them.
+
+## Without multisig
+
+Leave `multisig` out to run the wallet without multisig. Every multisig call then raises `WalletError.MultisigUnavailable` and everything else works. This is how a wallet runs on a participant whose Admin API it cannot reach. A wallet without `multisig` but with an `interconnect` is a keys-only wallet, whose multisig parties all live in other wallets.
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Parties" icon="users" href="/multisig/enterprise-wallet-sdk/parties">
+    Propose a party, approve it, take a foreign owner's signatures, change owners.
+  </Card>
+
+  <Card title="Transactions" icon="right-left" href="/multisig/enterprise-wallet-sdk/transactions">
+    Sign and execute with held and foreign owners, reject, expire, and review.
+  </Card>
+</CardGroup>

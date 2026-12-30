@@ -1,0 +1,95 @@
+---
+title: "Enterprise Wallet SDK basics"
+sidebarTitle: "Basics"
+description: "What the Enterprise Wallet SDK is and the parts of it the multisig pages build on: keys, parties, transactions, tokens, events, and streams."
+icon: "building-columns"
+---
+
+<Info>
+  This page is a short primer so the multisig pages can be read on their own. The Enterprise Wallet SDK will get its own documentation section. When it does, this page will be replaced by links there.
+</Info>
+
+The Enterprise Wallet SDK is a Scala 3 library for an always-online wallet service on Canton. It derives Ed25519 keys from a mnemonic, creates parties on a participant, prepares, signs, and executes transactions, logs every call, tracks completions, and speaks the CIP-56 token standard. It has no server and no database. Your application wraps it as a service and gives it a store.
+
+It is not the Enterprise Wallet application. The application is a product built on the library. The library can be used on its own, against any Canton participant, inside or outside Cantor8 infrastructure.
+
+## Construction
+
+Your application builds one `EnterpriseWallet` per participant:
+
+```scala
+EnterpriseWallet(
+  ledger, ledgerWs, ledgerToken,   // the participant's JSON Ledger API, its websocket, and a token
+  store,                           // your WalletStore implementation
+  events,                          // a WalletEventBus the wallet publishes on
+  synchronizerId, migrationId,
+  txTimeout    = Some(Duration.ofMinutes(5)),
+  multisig     = Some(multisigSdk),  // optional: enables multisig parties
+  interconnect = Some(interconnect), // optional: enables remote parties
+)
+```
+
+Both multisig and the interconnect are optional. Without `multisig`, every multisig call raises `WalletError.MultisigUnavailable` and everything else works. Without `interconnect`, a call on a remote party raises `WalletError.RemoteUnavailable`.
+
+## Keys
+
+`deriveKey(mnemonic, passphrase, path)` derives a key from a BIP39 mnemonic on the Canton derivation path. The same mnemonic gives the same keys as the Kotlin Wallet SDK. Keys live in the wallet store as seed bytes. Encrypt them at rest.
+
+## Parties
+
+The wallet keeps a record of every party it operates, with a kind and a status:
+
+| Kind | Key | Created by |
+| --- | --- | --- |
+| `Internal` | The participant's | `createInternalParty`, or adopted with `addInternalParty` |
+| `External` | One key in the wallet store | `createExternalParty` |
+| `Multisig` | The owners' keys, wherever they are | `proposeMultisigParty`, or adopted with `addMultisigParty` |
+
+A party's status is `Pending` until the participant hosts it, then `Hosted`, or `Failed`. The `trackParties` stream moves pending parties on as they land. A party can also be `remote`, with its home in another wallet.
+
+## Transactions
+
+An external party's transaction is prepared on the participant, signed in the wallet, and executed with the signature. The wallet offers the steps separately and combined:
+
+| Call | What it does |
+| --- | --- |
+| `externalPrepare` | Prepares the commands and checks the transaction against the request |
+| `externalExecute` | Executes a prepared transaction with the signatures given |
+| `externalSignAndExecute` | Signs with held keys, then executes |
+| `externalSubmit` | Prepares, signs, and executes in one call |
+| `signTransaction` | Signs only, for a transaction executed elsewhere |
+
+A multisig party uses the same calls. It differs only in how many signatures an execute needs, and in who signs: the `signers` or `signatures` argument names the owners.
+
+Every prepare and execute call is logged with how it ended. `trackCompletions` follows the participant's completion stream and saves each completion. `settleExpired` logs an `Unknown` or `Expired` completion for calls whose maximum record time passed without one. Every call is safe to repeat: a transfer under the same command id is not sent twice while an earlier send may have landed.
+
+## Tokens
+
+`TokenStandard` holds the CIP-56 calls: holdings, transfers, batches, swaps, preapprovals, allocations, and the USDC bridge. It reads contracts and submits through the wallet, so every call works for a multisig party with a `signers` argument. It reserves holdings per command, so concurrent calls take different holdings.
+
+## Events
+
+The wallet publishes one event per write on the `WalletEventBus` your application passes in:
+
+- `TransactionChanged`: a multisig transaction was recorded, signed, sent, rejected, or cancelled.
+- `ProposalChanged`: a proposal was created, signed, published, or rejected.
+- `Completed`: a completion was logged.
+
+Your application subscribes by party and by owner, and reacts: asks a held owner to approve, pushes a notification to a foreign owner, releases reserved holdings. Delivery is at least once. The in-memory bus serves one JVM; replicas back it with something shared.
+
+## Streams your application runs
+
+The library has no worker loops. Your application runs these streams, each once per store, and restarts them when they fail:
+
+| Stream | Purpose |
+| --- | --- |
+| `trackParties` | Moves pending parties to hosted |
+| `trackCompletions` | Saves completions from the participant |
+| `settleExpired` | Settles calls whose completion is not coming |
+| `trackOwnership` | Keeps the ownership index for `multisigPartiesOf` |
+| `TokenStandard.react` | Releases holdings on completions |
+| `trackRemoteEvents` | Relays remote parties' events from their homes |
+
+## Errors
+
+Wallet errors are `WalletError` cases, such as `UnknownParty`, `NotMultisig`, `NotOwner`, `MultisigUnavailable`, `NotLocal`, and `UnexpectedTransaction`. Multisig SDK errors pass through as `MultisigError` cases, such as `Conflict`, `NotAnOwner`, `Tampered`, and `TransactionDone`.

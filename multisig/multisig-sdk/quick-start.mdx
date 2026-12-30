@@ -1,0 +1,131 @@
+---
+title: "Quick start"
+description: "Create a 2-of-3 multisig party, collect the owners' signatures, and execute a transaction with the Multisig SDK alone."
+icon: "rocket"
+---
+
+This walkthrough creates `treasury`, owned by Alice, Bob, and Carol, 2 of 3 to transact and 3 of 3 to change owners. The owners' keys are in the process for simplicity. In a real application each owner signs in its own wallet and only signatures travel.
+
+## Before you begin
+
+- An SDK built as on the [installation page](/multisig/multisig-sdk/installation).
+- Three existing single-key external parties on the synchronizer, with Ed25519 root keys. The owners can be hosted on any participant.
+- Your application's Ledger API client, for prepare and execute.
+
+## Create the party
+
+Every write returns `Notified`: the result and one notification per owner the proposal affects. Your application pushes them to the owners' wallets. The sample logs them.
+
+```scala Treasury.scala
+import cantor8.commons.canton.tx.FingerprintHash
+import cantor8.commons.keys.SigningKey
+import cantor8.multisig.MultisigSdk
+import cantor8.multisig.model.*
+import cats.effect.IO
+import cats.syntax.all.*
+
+object Treasury:
+
+  /** Your application's push to an owner's wallet. Here: a log line. */
+  def push(n: Notification): IO[Unit] =
+    IO.println(s"to ${n.owner.getOrElse(n.ownerNamespace)}: ${n.action}, to sign ${n.toSign.size} hashes")
+
+  def notify[A](written: Notified[A]): IO[A] =
+    written.notifications.traverse_(push).as(written.result)
+
+  def create(
+    sdk: MultisigSdk,
+    alice: String, bob: String, carol: String,            // party ids
+    aliceKey: SigningKey, bobKey: SigningKey, carolKey: SigningKey,
+  ): IO[MultisigPartyStatus] =
+    for
+      // Alice proposes: 2 to transact, all 3 (the default) to change owners.
+      proposal <- sdk.createProposal("treasury", List(alice, bob, carol), signingThreshold = Some(2)).flatMap(notify)
+
+      // Alice checks the proposal and signs. Both steps are pure: the key could be in an HSM.
+      aliceNs   = FingerprintHash.compute(aliceKey)        // Alice's namespace is her root key's fingerprint
+      hashes   <- IO.fromEither(MultisigSdk.verifiedHashes(proposal, aliceNs))
+      _        <- sdk.submit(proposal.id, aliceNs, aliceKey.signBatch(hashes)).flatMap(notify)
+
+      // Bob finds the proposal among his and signs it in one call.
+      forBob   <- sdk.proposalsByOwner(bob)
+      _        <- sdk.signAndSubmit(forBob.head.proposal, bobKey).flatMap(notify)
+
+      // Carol signs last: her signature completes the proposal and submits it.
+      forCarol <- sdk.proposal(proposal.id)
+      _        <- sdk.signAndSubmit(forCarol.get, carolKey).flatMap(notify)
+
+      status   <- sdk.partyStatus(proposal.partyId)
+    yield status.get // state Active, owners alice, bob, carol, signing threshold 2
+```
+
+What happened:
+
+1. `createProposal` read the owners' keys from the synchronizer, built every topology transaction, and saved the proposal as `Open`. Nothing reached the ledger.
+2. `verifiedHashes` checked the proposal against its own transactions and returned the hashes Alice still had to sign. `signBatch` signed them. `submit` verified and stored the signatures.
+3. `signAndSubmit` did the three steps for Bob and Carol with a key in the process.
+4. Carol's submission completed the proposal. The SDK claimed it, signed as host through the Admin API, and added the whole batch to the synchronizer in one call.
+
+The proposal id is the party id, so `proposal.partyId` is what you keep.
+
+## Execute a transaction
+
+Your application prepares the transaction as the party through the Ledger API. Each owner signs the prepared transaction's hash. The SDK verifies each signature and tells you when the threshold is reached.
+
+```scala Transfer.scala
+import java.util.Base64
+
+import cantor8.commons.canton.tx.FingerprintHash
+import cantor8.commons.keys.SigningKey
+import cantor8.multisig.MultisigSdk
+import cantor8.multisig.model.*
+import cats.effect.IO
+
+object Transfer:
+
+  /** What your Ledger API prepare call returned. */
+  final case class Prepared(preparedTransaction: String, preparedTransactionHash: String, hashingSchemeVersion: String)
+
+  /** An owner's signature over the prepared transaction's hash, as the Ledger API takes it. */
+  def signature(prepared: Prepared, key: SigningKey): PartySignature =
+    PartySignature(
+      format               = "SIGNATURE_FORMAT_CONCAT",
+      signature            = Base64.getEncoder.encodeToString(key.sign(Base64.getDecoder.decode(prepared.preparedTransactionHash))),
+      signedBy             = FingerprintHash.compute(key),
+      signingAlgorithmSpec = "SIGNING_ALGORITHM_SPEC_ED25519",
+    )
+
+  def transfer(
+    sdk: MultisigSdk,
+    treasury: String,
+    prepare: IO[Prepared],                                     // your Ledger API prepare, actAs treasury
+    execute: (Prepared, List[PartySignatures]) => IO[Unit],   // your Ledger API executeAndWait
+    aliceKey: SigningKey, bobKey: SigningKey,
+  ): IO[Unit] =
+    for
+      prepared <- prepare
+      add       = (s: PartySignature) =>
+        sdk.addSignatures(treasury, prepared.preparedTransaction, prepared.hashingSchemeVersion, List(s))
+      // Alice's signature: 1 of 2, Incomplete. Her wallet recomputes the hash before signing.
+      _        <- add(signature(prepared, aliceKey))
+      // Bob's signature reaches the threshold: Complete, with the party's signatures.
+      done     <- add(signature(prepared, bobKey))
+      _        <- done.result match
+        case SignatureSet.Complete(_, partySignatures) => execute(prepared, partySignatures)
+        case SignatureSet.Incomplete(_)                => IO.unit
+    yield ()
+```
+
+`SignatureSet.Complete` carries the party's entry of the Ledger API's `partySignatures`. Your application adds those of any other submitting party and executes. The SDK does not execute and does not track what happened next. Your application drops the transaction from its store when it is done with it.
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Parties" icon="users" href="/multisig/multisig-sdk/parties">
+    Co-signing across wallets, signing without the SDK, rejection, publishing, owner changes.
+  </Card>
+
+  <Card title="Transactions" icon="right-left" href="/multisig/multisig-sdk/transactions">
+    Signature sets, rejection, cancellation, listings, and parties made outside the SDK.
+  </Card>
+</CardGroup>

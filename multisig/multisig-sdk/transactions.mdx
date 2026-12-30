@@ -1,0 +1,98 @@
+---
+title: "Transactions"
+description: "Collecting owners' signatures over a prepared transaction with the Multisig SDK, and what your application does around it."
+icon: "right-left"
+---
+
+The SDK collects and verifies a multisig party's owners' signatures over a prepared transaction. Your application prepares the transaction, executes it once the signatures are enough, and knows what happened to it. The SDK never prepares, executes, tracks, or deletes.
+
+## Prepare
+
+Your application calls the Ledger API's interactive submission `prepare` as the multisig party, with its own user, command id, and deduplication, as for any external party. Keep what it returns: the prepared transaction, its hash, and the hashing scheme version.
+
+<Tip>
+  Set a maximum record time long enough for the slowest owner. The SDK never reads it, but once it passed the transaction cannot land, and your application cancels it.
+</Tip>
+
+## Add signatures
+
+```scala
+sdk.addSignatures(
+  partyId:              String,
+  preparedTransaction:  String,               // as prepare returned it
+  hashingSchemeVersion: String,               // as prepare returned it, such as HASHING_SCHEME_VERSION_V2
+  signatures:           List[PartySignature], // owners' signatures, as the Ledger API takes them
+): IO[TransactionNotified[SignatureSet]]
+```
+
+Each owner's wallet recomputes the hash from the prepared transaction, signs it with the owner's root key, and returns a `PartySignature`: the format, the base64 signature, `signedBy` as the key's fingerprint, and the algorithm spec. Each owner calls through your application, with its own signature; one party per call.
+
+```scala
+/** An owner's signature over the prepared transaction's hash, as the Ledger API takes it. */
+def signature(prepared: Prepared, key: SigningKey): PartySignature =
+  PartySignature(
+    format               = "SIGNATURE_FORMAT_CONCAT",
+    signature            = Base64.getEncoder.encodeToString(key.sign(Base64.getDecoder.decode(prepared.preparedTransactionHash))),
+    signedBy             = FingerprintHash.compute(key),
+    signingAlgorithmSpec = "SIGNING_ALGORITHM_SPEC_ED25519",
+  )
+```
+
+The SDK recomputes the hash from the prepared transaction under its hashing scheme, as Canton does at execution, and verifies each signature against it and against the party's signing keys as the synchronizer holds them now. The result is a `SignatureSet`:
+
+| Result | Meaning |
+| --- | --- |
+| `Incomplete(transaction)` | Fewer owners have signed than the signing threshold |
+| `Complete(transaction, partySignatures)` | The threshold is reached. `partySignatures` is the party's entry of the Ledger API's `partySignatures`. |
+
+Each owner's signature replaces its earlier one. A late signature after `Complete` still adds up, since Canton accepts more signatures than the threshold. The owners and thresholds are read from the synchronizer on every call, so an owner change counts at once and a removed owner's signature is `NotAnOwner`.
+
+## Execute
+
+On `Complete`, your application executes through the Ledger API with the signatures returned, adding those of any other submitting party. The SDK keeps the transaction complete. If the Ledger API refuses, your application may execute again with the same signatures, or drop the transaction.
+
+Whether the transaction was committed, expired, or given up is your application's to know, from completions, as for any party.
+
+## Reject and cancel
+
+- `rejectTransaction(id, owner, reason)`: an owner (by party id) turns a pending transaction down. Its signature is taken out. Once the owners left cannot reach the threshold, the transaction is `Rejected` and takes no more signatures. A complete transaction cannot be rejected: `TransactionDone`.
+- `cancelTransaction(id, reason)`: your application gives up on an incomplete transaction, as once its maximum record time passed. It takes no more signatures or rejections and leaves the pending listings. Cancelling again changes nothing. A complete one cannot be cancelled: `TransactionDone`.
+
+Both notify the owners. While a transaction is incomplete the SDK returns no signatures, so owners cannot gather them from it. Nothing stops anyone from executing the prepared transaction with signatures gathered elsewhere.
+
+## Listings
+
+| Call | Returns |
+| --- | --- |
+| `transactionsByOwner(owner, includeDone = false, since, limit)` | The pending transactions an owner (party id) still has to act on; with `includeDone`, the complete, rejected, and cancelled ones too |
+| `transactionsOfParty(partyId, includeDone = false, since, limit)` | A party's transactions, the same way |
+| `transaction(id)` | One by id, the hex of its hash |
+
+Each `MultisigTransaction` carries the prepared transaction, its hash, and the hashing scheme as `prepare` returned them, the owners, both thresholds, `signers`, `missingSigners`, and `state`. Signatures are redacted until the transaction is complete; then it comes with them everywhere, since your application must execute it.
+
+Listings order by `(updatedAt, id)` and take `since` inclusive. See [time and paging](/multisig/multisig-sdk/storage#time-and-paging).
+
+## Notifications
+
+`addSignatures`, `rejectTransaction`, and `cancelTransaction` return `TransactionNotified`: the result and one `TransactionNotification` per owner, by namespace, with the party id when the SDK knows it, the `action` (`Sign`, `Reject`, `Cancel`), the transaction as the call left it, and `previous`. A transaction has exactly one hash to sign, so its notifications carry no `toSign`.
+
+## Parties made outside the SDK
+
+Any party in a decentralized namespace counts as a multisig party, also one whose `partyStatus` has `issues`. The SDK takes each of the party's signing keys as a signer, by fingerprint, and the party's signing threshold as how many must sign, as Canton counts them. Where an owner holds several keys, or keys of no owner sign, your application provides enough signatures for each. A party with a signing key that is not Ed25519 is refused with `Tampered`.
+
+## Retention
+
+The SDK never deletes a transaction. Your application drops complete, rejected, and cancelled transactions from its transaction store with its own retention policy, once it is done with them.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `UnknownParty` | The party is not a multisig party |
+| `InvalidRequest` | An unknown hashing scheme, or a prepared transaction that cannot be hashed |
+| `NotAnOwner` | A signature of a party that is not an owner, or was removed since |
+| `InvalidSignature` | A signature that does not verify over the transaction's hash |
+| `Tampered` | A signing key of the party that is not Ed25519 |
+| `Conflict` | Another transaction was recorded with this hash |
+| `UnknownTransaction` | No transaction of that id |
+| `TransactionDone` | A reject or cancel of a complete, rejected, or cancelled transaction |

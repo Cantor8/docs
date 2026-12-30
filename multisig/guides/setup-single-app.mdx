@@ -1,0 +1,80 @@
+---
+title: "Set up a single application"
+sidebarTitle: "Single application"
+description: "Wire one application with the Enterprise Wallet SDK and multisig next to one participant: the treasury vault and co-custody setup."
+icon: "building"
+---
+
+This guide assembles the [single application, single participant](/multisig/deployment-topologies#single-application-single-participant) topology: one service that holds the officers' keys, hosts the multisig parties, and takes a foreign owner's signatures when there is one.
+
+## Before you begin
+
+You need:
+
+- A Canton 3.6 participant with its JSON Ledger API and Admin API reachable from the service, and tokens for both.
+- A ledger user with `CanExecuteAs` on the parties the service operates and `CanReadAsAnyParty` for completions.
+- A database for the wallet store and the three multisig stores. The in-memory stores are for local runs only.
+- The dependencies from [Installation](/multisig/enterprise-wallet-sdk/installation).
+
+## Steps
+
+<Steps>
+  <Step title="Implement the stores">
+    Implement `WalletStore` on your database, and `ProposalStore`, `TransactionStore`, and `OwnershipStore` following the [storage contract](/multisig/multisig-sdk/storage). Encrypt the wallet store's keys at rest. For a first local run, use the in-memory versions.
+  </Step>
+
+  <Step title="Build the multisig SDK and the wallet">
+    Build `MultisigSdk` on the Admin API and the stores, and pass it to `EnterpriseWallet`. The complete skeleton is on the [installation page](/multisig/enterprise-wallet-sdk/installation#wire-multisig-into-the-wallet). Leave `interconnect` out: every party is local.
+  </Step>
+
+  <Step title="Run the streams">
+    Start `trackParties`, `trackCompletions`, `settleExpired`, `trackOwnership`, and `TokenStandard.react`, one of each, and restart each when it fails. The skeleton runs them in parallel with `parSequence_`.
+  </Step>
+
+  <Step title="Derive the officers' keys and create their parties">
+    Each officer is a single-key external party of the wallet, from a key derived from the mnemonic. Use a different account index per officer.
+
+    ```scala
+    for
+      key1 <- wallet.deriveKey(mnemonic, passphrase = "", CantonPath(validatorIndex = 0, accountIndex = 1))
+      key2 <- wallet.deriveKey(mnemonic, passphrase = "", CantonPath(validatorIndex = 0, accountIndex = 2))
+      o1   <- wallet.createExternalParty("officer-1", key1)
+      o2   <- wallet.createExternalParty("officer-2", key2)
+    yield (o1.partyId, o2.partyId)
+    ```
+
+    `trackParties` moves them to `Hosted` once the participant hosts them.
+  </Step>
+
+  <Step title="Propose the multisig party">
+    With all owners held, `signWith` every owner and the party is created in one call. With a foreign owner, `signWith` the held ones and send the proposal to the foreign owner's wallet. See [Parties](/multisig/enterprise-wallet-sdk/parties).
+
+    ```scala
+    wallet.proposeMultisigParty(
+      "treasury", List(o1, o2, o3), signingThreshold = 2, governanceThreshold = 3,
+      signWith = Set(o1, o2),
+    )
+    ```
+  </Step>
+
+  <Step title="Subscribe to events">
+    Subscribe by party and owner to learn when a held owner has something to approve, or when a foreign owner's signature arrived. Wire your approval process to `approveProposal` and `externalSignAndExecute`. See [Events](/multisig/enterprise-wallet-sdk/events).
+  </Step>
+
+  <Step title="Transact">
+    Use `externalSubmit` with the approving held owners as `signers`, or `TokenStandard.transfer` with the same. With a foreign owner, prepare with a long maximum record time and execute once per approval. See [Transactions](/multisig/enterprise-wallet-sdk/transactions).
+  </Step>
+</Steps>
+
+## Checklist before production
+
+- Persistent stores for the wallet and the three multisig stores.
+- Keys encrypted at rest; the mnemonic never in source control.
+- One instance of each stream running, with restarts.
+- A maximum record time on every multisig transaction, through `maxRecordTime` or `txTimeout`.
+- A retention policy that drops complete, rejected, and cancelled transactions from the transaction store.
+- Clocks on NTP.
+
+## Scaling this setup
+
+To run replicas behind one URL, add a shared event bus and run the streams once across replicas. See [Set up a shared store](/multisig/guides/setup-shared-store).

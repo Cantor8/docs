@@ -1,0 +1,125 @@
+---
+title: "Parties"
+description: "Proposals in the Multisig SDK: co-signing across wallets, signing without the SDK, rejection, publishing, owner changes, and finding parties."
+icon: "users"
+---
+
+A party is created or changed through a **proposal**: every topology transaction built up front, with the owners' signatures collected off the ledger until the proposal is complete. Five calls cover it: `createProposal`, `proposeOwnerChange`, `submit`, `publish`, and `reject`.
+
+## Create a proposal
+
+```scala
+sdk.createProposal(
+  partyHint             = "treasury",
+  owners                = List(alice, bob, carol), // party ids of existing external parties
+  signingThreshold      = Some(2),                 // default: all owners
+  governanceThreshold   = Some(3),                 // default: all owners
+  coHosts               = List("PAR::p2::1220..."), // further confirming participants
+  confirmationThreshold = Some(1),                 // default: all hosts
+): IO[Notified[Proposal]]
+```
+
+- The party hint is 1 to 185 characters: letters, digits, `-`, `_`, space, or `:`, with no `::`.
+- Each owner's key is read from the synchronizer. An owner with no Ed25519 namespace key is `NoOwnerKey`; one whose root delegation is restricted is `RestrictedRootDelegation`; an internal party or another multisig party is `UnsupportedOwner`.
+- Co-hosts approve hosting on the synchronizer themselves, after the submission, outside the SDK.
+- Calling again with the same arguments returns the stored proposal. With other arguments while it is open, `Conflict` names the open proposal.
+
+The proposal's `id` is the party id. Its `transactions` are the topology transactions, each with its hash and the signatures so far, and `toSign(namespace)` gives the hashes an owner still has to sign.
+
+## Sign
+
+An owner signs the hashes of the proposal's transactions it has to sign. There are three ways, by where the key is.
+
+<Tabs>
+  <Tab title="Key in the process">
+    `signAndSubmit(proposal, key)` checks, signs, and submits in one call.
+
+    ```scala
+    sdk.signAndSubmit(proposal, bobKey).map(_.result)
+    ```
+  </Tab>
+
+  <Tab title="Key elsewhere, with the SDK">
+    `MultisigSdk.verifiedHashes(proposal, namespace)` is pure: it needs no SDK instance, reads nothing, and signs nothing. It recomputes every hash, decodes every mapping, and verifies every signature already in the proposal, so an owner signs exactly what the proposal shows. The `Proposal` has a JSON codec and can travel to the device that holds the key. The signatures come back as hash and signature pairs, both base64.
+
+    ```scala
+    // Where the key is: an HSM, a remote wallet, a device
+    val hashes = MultisigSdk.verifiedHashes(proposal, bobNs).fold(throw _, identity)
+    val signed = bobKey.signBatch(hashes)   // or sign each hash's bytes wherever the key is
+
+    // Back in the application
+    sdk.submit(proposal.id, bobNs, signed)
+    ```
+  </Tab>
+
+  <Tab title="Wallet without the SDK">
+    A wallet that does not run the SDK signs the hashes in its notification's `toSign`, or those `proposalsByOwner` gives, with the owner's Ed25519 key, and sends back the pairs. `submit` verifies them either way. The wallet should still check the proposal before signing, as `verifiedHashes` does.
+
+    ```scala
+    // The notification the application pushed carries toSign: the hashes, base64
+    val signed = notification.toSign.map(h => h -> signWithWalletKey(h))
+    sdk.submit(notification.proposal.id, notification.ownerNamespace, signed)
+    ```
+  </Tab>
+</Tabs>
+
+`submit` stores signatures until the proposal is complete. The submission that completes it sends the batch to the synchronizer, if this participant is the primary host. An owner that signs after rejecting takes its rejection back.
+
+## Co-sign across participants
+
+The last owner may sign through an SDK on another participant. That SDK stores the signature but cannot submit a creation: it is not the primary host, and the result stays `Open` and complete. The primary host's application then calls `publish`.
+
+```scala
+// On the primary host, after the last owner signed elsewhere
+sdk.publish(proposal.id).map(_.result)   // Submitted
+```
+
+An owner change has no host signature, so whichever SDK takes the last signature submits it. Two SDKs that share a proposal store do this without any extra call. See [Shared store and scaling](/multisig/multisig-sdk/shared-store-and-scaling).
+
+## Reject and publish
+
+- `reject(id, owner, reason)`: an owner (by party id) turns the proposal down. Its signatures are taken out. Once too few owners are left to complete it, the proposal is `Rejected` and takes no more signatures. One rejection ends a creation. The SDK checks the owner is one of the proposal's owners; your application authenticates the caller.
+- `publish(id)`: submits a complete proposal. After a transient failure, such as the Admin API being down, the claim is released and `publish` retries at once. A proposal another instance is submitting comes back unchanged until that claim's lease passes. `Unsigned` while incomplete, `NotPrimaryHost` for a creation from another participant, `Closed` once rejected or failed.
+
+A rejected or failed proposal is replaced under its id when the same party or change is proposed again.
+
+## Change owners
+
+```scala
+sdk.proposeOwnerChange(
+  partyId             = treasury,
+  add                 = List(dave),
+  remove              = List(carol),
+  signingThreshold    = 2,
+  governanceThreshold = 3,
+): IO[Notified[Proposal]]
+```
+
+Both thresholds are given, the ones to keep included. The result must differ from the current state. The proposal id is `<party id>#<hash>#<hash>`, so proposing the same change twice gives the same id. Every added owner signs, plus G of the current owners, removed ones included. Signing and submitting work exactly as for a creation.
+
+The party keeps its id, hosts, and confirmation threshold. A party keeps 1 to 20 owners. One open change per party: a different one is `Conflict`. A change of a party that changed since it was proposed fails on the submission that completes it and is marked `Failed`.
+
+A party made outside the SDK can be changed if it is in the SDK's shape: its namespace holds no other party, and its signing keys are its owners' root keys, each once. Otherwise `UnsupportedParty`.
+
+## Status and listings
+
+| Call | Returns |
+| --- | --- |
+| `partyStatus(partyId)` | `Option[MultisigPartyStatus]`: the state, from the store until submitted and from the synchronizer after; the owners; both thresholds; who approved the party as it is; which hosts approved; any `issues` |
+| `proposal(id)` | One proposal |
+| `proposalsByOwner(owner, includeRejected = false, since, limit)` | The open proposals an owner (party id) signs, each with that owner's `toSign` |
+| `proposalsOfParty(partyId)` | A party's creation and every change, whoever the owners were |
+| `partiesByOwner(owner)` | The parties an owner owns, from this store and from the [ownership index](/multisig/multisig-sdk/ownership-index) |
+| `ownerParties(namespaces)` | The party id of each namespace that holds exactly one party, for an owner whose notification carries its namespace alone |
+
+The `MultisigPartyStatus.state` values are listed on the [lifecycle page](/multisig/lifecycle#party-states).
+
+## Notifications
+
+Every write returns `Notified[Proposal]`: the `result`, and one `Notification` per approver, by namespace. Each carries `ownerNamespace`, `owner` (the party id, when the SDK knows it), `toSign`, `partyId`, the `action` with its arguments, the `proposal` as the call left it, and `previous` as the store held it before. The owner that acted gets one too.
+
+The SDK sends nothing itself. Your application pushes the notifications. A repeated call returns its notifications again, so a push lost with the application is sent again on the retry; wallets drop duplicates. A call that fails returns no notifications.
+
+**Signatures are redacted.** Every proposal the SDK returns has the owners' signatures blanked, with who signed what kept, so no owner can gather the others' signatures. The stores keep them.
+
+**Owner party ids.** A notification's `owner` is set when a call named that owner. For an owner the store has never seen, as an owner of a party another application created, it carries the namespace alone. `ownerParties` finds the party id when your application needs it.

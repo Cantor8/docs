@@ -1,0 +1,76 @@
+---
+title: "Common use cases"
+description: "How institutions apply multisig parties on Canton, and what each setup needs."
+icon: "list-check"
+---
+
+## What it is
+
+A multisig party lets several people, teams, or organizations control one Canton party without sharing a key. Each owner signs with its own key, where that key lives. The ledger counts the signatures against the party's threshold and refuses anything short of it.
+
+This replaces two weaker patterns: one key that several people can reach, and an application that enforces approvals in its own database. With a multisig party, the approval rule holds even if the application is compromised, as long as fewer than M keys are.
+
+## Who it is for
+
+<CardGroup cols={2}>
+  <Card title="Corporate treasury teams" icon="vault">
+    Payments and settlements that need two or more officers to approve.
+  </Card>
+
+  <Card title="Custodians and co-custody arrangements" icon="shield-halved">
+    A client and a custodian who each hold a key to the same assets.
+  </Card>
+
+  <Card title="Funds and asset managers" icon="chart-pie">
+    Segregated accounts with a manager, an administrator, and a trustee as owners.
+  </Card>
+
+  <Card title="Escrow and settlement operators" icon="handshake">
+    Parties whose owners belong to different organizations, hosted on different participants.
+  </Card>
+</CardGroup>
+
+## Use cases
+
+### Treasury vault
+
+All N owner keys belong to officers of one institution and are held in one wallet. The party is M of N. Your application decides who approves, through its own UI or policy engine, and signs with the approving officers' keys. The ledger enforces M of N even if the application is compromised short of M keys.
+
+**What you need:** one application with the Enterprise Wallet SDK, next to one participant. See [single application, single participant](/multisig/deployment-topologies#single-application-single-participant).
+
+### Co-custody
+
+Some owners are your officers, held in your wallet. One owner is **foreign**: a custodian, a client, or a partner whose key lives in its own wallet, possibly on another participant. Its signatures arrive as JSON and are verified against the key published on the synchronizer.
+
+**What you need:** your wallet hosts the party and reaches the foreign owner through your own channel, or through a wallet interconnect if the foreign owner also runs the Enterprise Wallet SDK. See [held and foreign owners](/multisig/concepts#held-and-foreign-owners).
+
+### Co-signer for another organization's party
+
+Another application created and hosts the party, for example a client escrow or a recovery arrangement. Your wallet holds one owner's key. It reviews each proposal and transaction, signs, and returns the signature. It never prepares transactions for that party.
+
+**What you need:** a wallet that holds the key. With an interconnect it finds the party's home and forwards every call there. See [dedicated multisig home](/multisig/deployment-topologies#dedicated-multisig-home-and-keys-only-wallets).
+
+### Governance
+
+Rotate an officer's key, replace an officer who left, or change a threshold. Each change is a proposal that G of the current owners approve. The party id stays, so balances, preapprovals, and counterparties are unaffected.
+
+**What you need:** nothing beyond the setup that created the party. See [changing owners](/multisig/lifecycle#changing-owners).
+
+### Operations at scale
+
+Several instances of the application run behind one URL, or several applications on the same participant share the multisig stores. Every call is safe to repeat after a crash. Transactions that do not gather enough signatures in time expire and can be prepared again. Every approval is logged with the commands that were approved.
+
+**What you need:** a persistent store and the rules in [shared store and scaling](/multisig/multisig-sdk/shared-store-and-scaling).
+
+## Why it stands out on Canton
+
+- **Private.** A multisig party's transactions are as private as any Canton transaction. Owners see what they sign; nobody else sees that the party is multisig.
+- **No contract to deploy.** The threshold lives in the party's topology, not in Daml code. Any Daml workflow works with a multisig party as with any other party.
+- **Owners across organizations.** Owners can be hosted on different participants run by different operators. Only signatures travel between them.
+- **Any asset.** Token standard transfers, swaps, batches, and the USDC bridge all work through the same calls, with the owners' signatures where one key used to sign.
+
+## Getting help
+
+<Card title="Talk to the C8 team" icon="envelope" href="mailto:integrations@cantor8.io">
+  Reach out at [**integrations@cantor8.io**](mailto:integrations@cantor8.io) to discuss your setup or to join the beta.
+</Card>

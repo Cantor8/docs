@@ -1,0 +1,124 @@
+---
+title: "Parties"
+description: "Propose a multisig party, approve it with held owners, take a foreign owner's signatures, adopt a party created elsewhere, and change owners."
+icon: "users"
+---
+
+A multisig party is proposed, approved by every owner, and published. The wallet signs only for **held** owners, and only in a call that names the owner. A **foreign** owner signs in its own wallet and sends its signatures back as JSON.
+
+## Propose a party
+
+`proposeMultisigParty` proposes `hint::<namespace>`, hosted by this participant and any co-hosts, saves it as `Pending`, and lets the held owners in `signWith` approve right away. The returned proposal's `partyId` is both the party id and the proposal id.
+
+```scala
+/** A 2-of-3 treasury: officers o1 and o2 are held here, o3 belongs to a custodian. */
+def createTreasury(wallet: EnterpriseWallet, o1: PartyId, o2: PartyId, o3: PartyId): IO[Proposal] =
+  wallet.proposeMultisigParty(
+    "treasury",
+    owners              = List(o1, o2, o3),
+    signingThreshold    = 2,
+    governanceThreshold = 3,
+    signWith            = Set(o1, o2), // held owners that approve right away
+  )
+```
+
+Owners are given by party id. Each must be an existing single-key external party whose root key the SDK can read on the synchronizer. `coHosts` names further confirming participants, and `confirmationThreshold` how many hosts must confirm.
+
+Proposing the same party again with the same arguments returns the stored proposal. A rejected or failed party can be proposed again under the same id and becomes `Pending` again.
+
+## Approve with a held owner
+
+When your application decides that a held owner approves, call `approveProposal`. The wallet verifies the proposal against its own transactions, signs the hashes with the owner's key, and stores the signatures. The signature that completes the proposal puts the party on the synchronizer.
+
+```scala
+def approve(wallet: EnterpriseWallet, treasury: PartyId, o2: PartyId): IO[Proposal] =
+  wallet.approveProposal(treasury, owner = o2)
+```
+
+A foreign owner raises `WalletError.NotOwner`: the wallet has no key for it.
+
+## Take a foreign owner's signatures
+
+A foreign owner reads the proposal, checks it, and signs the hashes it still has to sign. `Proposal.toSign(namespace)` lists them. The signatures come back as pairs of base64 hash and base64 signature, and `submitProposalSignatures` verifies and stores them.
+
+```scala
+/** A foreign owner's signatures arrive as (hash, signature) pairs, both base64. */
+def custodianSigns(
+  wallet: EnterpriseWallet,
+  treasury: PartyId,
+  o3: PartyId,
+  signatures: List[(String, String)],
+): IO[Proposal] =
+  wallet.submitProposalSignatures(treasury, owner = o3, signatures)
+```
+
+How the proposal reaches the foreign owner is your application's channel. The proposal has a JSON codec, so it can travel as it is. A foreign wallet that runs the Enterprise Wallet SDK signs with `signProposal`, below; one that runs the multisig SDK uses its pure `verifiedHashes` check; any other wallet signs each hash's bytes with the owner's Ed25519 key.
+
+## Co-sign a party another organization hosts
+
+When your wallet holds an owner's key for a party that another application created and hosts, sign only. `signProposal` checks the proposal and returns the pairs for that application's `submitProposalSignatures`. Nothing is stored here.
+
+```scala
+def coSign(wallet: EnterpriseWallet, proposal: Proposal, ourOwner: PartyId): IO[List[(String, String)]] =
+  wallet.signProposal(proposal, owner = ourOwner)
+```
+
+With an interconnect, `approveProposal` does the same end to end: it reads the proposal at the party's home, signs here, and submits the signatures there. See [Deployment topologies](/multisig/deployment-topologies#dedicated-multisig-home-and-keys-only-wallets).
+
+## Reject and publish
+
+- `rejectProposal(proposalId, owner, reason)`: the owner turns the proposal down. One rejection ends a creation, since a creation needs every owner. Your application checks that the caller is that owner.
+- `publishProposal(proposalId)`: submits a complete proposal again after a transient failure, such as the Admin API being unreachable. Also how the primary host's wallet submits a creation whose last signature arrived through another participant's SDK.
+
+## Adopt a party created elsewhere
+
+`addMultisigParty(partyId)` adds a multisig party that already exists on the synchronizer and that this participant hosts. No owner needs to be held here. A party this participant does not host raises `WalletError.NotHosted`. With an interconnect, a party hosted elsewhere is adopted at its home first and saved here as remote.
+
+## Party status
+
+A multisig party's record carries the SDK's status, saved as read:
+
+| SDK state | Wallet status |
+| --- | --- |
+| `Proposed`, `Signed`, `AwaitingHosting` | `Pending` |
+| `Active` | `Hosted` |
+| `Rejected`, `Failed` | `Failed` |
+
+This is the one party status that can move back, from `Failed` to `Pending`, when a rejected party is proposed again. `partyStatus` and `trackParties` read it from the SDK. `multisigParty(partyId)` returns the full picture: the owners, both thresholds, who approved, and which hosts have confirmed.
+
+## Change owners
+
+`proposeOwnerChange` adds and removes owners and sets both thresholds in one proposal. Both thresholds are given, the ones to keep included. The current owners' governance threshold, plus every added owner, approve it, through the same `approveProposal` and `submitProposalSignatures` calls. The proposal id is `<party id>#...`.
+
+```scala
+/** Replace o3 with o4, keep 2 of 3 to transact and 3 of 3 to change owners. */
+def replaceOwner(wallet: EnterpriseWallet, treasury: PartyId, o3: PartyId, o4: PartyId, held: Set[PartyId])
+  : IO[Proposal] =
+  wallet.proposeOwnerChange(
+    treasury,
+    add                 = List(o4),
+    remove              = List(o3),
+    signingThreshold    = 2,
+    governanceThreshold = 3,
+    signWith            = held,
+  )
+```
+
+The party keeps its id, hosts, and confirmation threshold. A store holds one open change per party: a different change while one is open is a `Conflict`.
+
+## List what owners have to approve
+
+```scala
+def toApprove(wallet: EnterpriseWallet, held: Set[PartyId]) =
+  for
+    proposals <- wallet.pendingProposals(held)        // open proposals each owner approves
+    parties   <- wallet.multisigPartiesOf(held.head)  // needs trackOwnership running
+    status    <- wallet.partyStatus(parties.head.partyId)
+  yield (proposals, parties, status)
+```
+
+- `pendingProposals(owners)`: the open proposals any of the owners still approves, one entry per owner, each with the hashes that owner still has to sign.
+- `proposal(id)` and `proposalsOfParty(partyId)`: one proposal, or a party's creation and every change.
+- `multisigPartiesOf(owner)`: the parties an owner owns, including parties other applications created. It reads the ownership index, so `trackOwnership` must run.
+
+The wallet also publishes a `ProposalChanged` event on every proposal write. Subscribe by owner to learn when a held owner has something to approve, or when a foreign owner's signature arrived. See [Basics](/multisig/enterprise-wallet-sdk/basics#events).

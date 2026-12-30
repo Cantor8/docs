@@ -1,0 +1,159 @@
+---
+title: "Deployment topologies"
+description: "How applications, participants, stores, and keys can be arranged, and how to choose."
+icon: "diagram-project"
+---
+
+A multisig setup has four kinds of building block:
+
+- **Applications** that run the SDK. Each sits next to one participant and talks to its Admin API.
+- **Participants** that host the multisig parties and the owners' own parties.
+- **Stores** for proposals, transactions, and the ownership index, backed by a database you provide.
+- **Keys** of the owners, held in wallets. A key never leaves the wallet that holds it.
+
+Four arrangements cover the supported setups. The first three differ in how many applications share a participant and where the keys live. The fourth scales any of them.
+
+## Single application, single participant
+
+One application runs the Enterprise Wallet SDK with a multisig SDK on its participant's Admin API. It holds all the owner keys, or holds some and takes the rest as foreign signatures.
+
+```mermaid
+flowchart LR
+  subgraph app["Your application"]
+    ew["Enterprise Wallet SDK<br/>+ Multisig SDK"]
+    keys[("Wallet store<br/>officer keys")]
+    ms[("Multisig stores")]
+    ew --- keys
+    ew --- ms
+  end
+  p1["Participant P1<br/>primary host"]
+  sync[["Synchronizer"]]
+  custodian["Custodian's wallet<br/>foreign owner key"]
+  ew -- "Admin API, Ledger API" --> p1
+  p1 --- sync
+  custodian -. "signatures as JSON" .-> ew
+```
+
+**Choose it when** one institution operates the party and most or all owners are its own officers. This is the treasury vault and the co-custody use case.
+
+**What it needs:** one participant with a reachable Admin API, one database for the wallet store and the multisig stores, and the application's own streams for completions, expiry, and the ownership index.
+
+## Several applications, one participant
+
+Two or more applications run against the same participant. Each has its own Enterprise Wallet SDK and holds its own keys. There are two ways to give them the same multisig parties.
+
+### Shared store
+
+Each application builds its own multisig SDK instance, but they all point at the same proposal store and transaction store. The stores are the only synchronization: the row is the lock. One instance submits a proposal at a time, the store refuses duplicate open proposals, and signatures from any instance add up.
+
+```mermaid
+flowchart LR
+  subgraph a["Application A"]
+    ewa["EW SDK + Multisig SDK"]
+    ka[("keys of O1")]
+    ewa --- ka
+  end
+  subgraph b["Application B"]
+    ewb["EW SDK + Multisig SDK"]
+    kb[("keys of O2")]
+    ewb --- kb
+  end
+  shared[("Shared proposal store<br/>and transaction store")]
+  own_a[("Ownership store A")]
+  own_b[("Ownership store B")]
+  p1["Participant P1"]
+  ewa --- shared
+  ewb --- shared
+  ewa --- own_a
+  ewb --- own_b
+  ewa --> p1
+  ewb --> p1
+```
+
+The ownership store is not shared: each application that runs the ownership tracker has its own. All instances use the same visibility timeout, since it sets the lease on a submission claim. See [Shared store and scaling](/multisig/multisig-sdk/shared-store-and-scaling).
+
+**Choose it when** the applications belong to one operator who can give them one database, and you want no extra network hop between them.
+
+### One application as home
+
+One application is the home of every multisig party on the participant. The others hold keys and reach the parties through the wallet interconnect, exactly as in the dedicated multisig home below, with the home on the same participant. The interconnect names one application per participant as home, so every multisig party that participant hosts goes to it, whichever application asked.
+
+**Choose it when** the applications cannot share a database, or belong to different teams.
+
+## Dedicated multisig home and keys-only wallets
+
+One application per participant is a **multisig home**: it runs the multisig SDK, hosts the multisig parties, prepares and executes their transactions, and keeps the logs. It holds no keys. The owners' keys live in **keys-only wallets**, each built with an interconnect and without a multisig SDK, possibly on other participants.
+
+```mermaid
+flowchart LR
+  subgraph home["Multisig home M on participant P1"]
+    ewm["EW SDK + Multisig SDK<br/>no keys"]
+    msm[("Multisig stores")]
+    ewm --- msm
+  end
+  subgraph wa["Keys-only wallet A on participant P2"]
+    ewa["EW SDK + interconnect"]
+    ka[("key of O1")]
+    ewa --- ka
+  end
+  subgraph wb["Keys-only wallet B on participant P3"]
+    ewb["EW SDK + interconnect"]
+    kb[("key of O2")]
+    ewb --- kb
+  end
+  p1["P1"]
+  p2["P2"]
+  p3["P3"]
+  sync[["Synchronizer"]]
+  ewm --> p1
+  ewa --> p2
+  ewb --> p3
+  p1 --- sync
+  p2 --- sync
+  p3 --- sync
+  ewa -- "prepare, execute, list: forwarded<br/>signing stays here" --> ewm
+  ewb -- "forwarded calls" --> ewm
+```
+
+A call about a remote party is split: the ledger steps run at the home, the signing runs in the wallet that holds the key. A keys-only wallet verifies what the home returns before any key signs it, so the home is trusted to host and execute, not to choose what gets signed.
+
+A **mixed** form also works: the home holds some owners' keys itself, and other wallets hold the rest.
+
+**Choose it when** owners belong to different organizations or sit on different participants, or when you want one hardened service to host parties and separate services to hold keys.
+
+**What it needs:** the home serves the interconnect HTTP API and, for live events, its websocket. Each keys-only wallet needs a way to find the home: a static map, or a lookup on the participant's Admin API. Transport security between wallets is the deployment's.
+
+## Scaled replicas
+
+Any of the above can run as several replicas of one application behind one URL. Replicas share the proposal store and transaction store like separate applications do. Two more things must be shared:
+
+- **The event bus.** The Enterprise Wallet SDK publishes each write on a bus your application provides. With replicas, back it with something they share, such as PostgreSQL `LISTEN/NOTIFY` or Kafka, so a subscriber on one replica sees writes made on another.
+- **The streams.** Run one ownership tracker per ownership store, one completions tracker, and one expiry pass per wallet store. Elect a replica or use a lease.
+
+Keep the replicas' clocks synchronized. The listings page by write time, and a reader's lag must exceed the clock skew between instances.
+
+## Decision table
+
+| You have | Choose |
+| --- | --- |
+| One institution, officers' keys in one place | Single application, single participant |
+| One institution, a custodian or client as co-owner | Single application, single participant, with a foreign owner |
+| Several applications of one operator on one participant, one database | Several applications, shared store |
+| Several applications on one participant, separate databases | Several applications, one as home |
+| Owners in different organizations or on different participants | Dedicated multisig home and keys-only wallets |
+| High availability or throughput for any of the above | Scaled replicas |
+
+## Which layer solves what
+
+The two libraries solve different parts of the problem. Knowing which is which helps when a setup does not fit the table.
+
+| Need | Layer | Mechanism |
+| --- | --- | --- |
+| Several SDK instances on one participant | Multisig SDK | Shared proposal and transaction stores: submission claim, store-enforced uniqueness, serial-ordered owners |
+| Keys in one wallet, party hosted by another | Enterprise Wallet SDK | Remote parties and the interconnect: forwarded ledger calls, local signing, verify before signing |
+| Owners told what to sign | Enterprise Wallet SDK | Events on the wallet bus, relayed from the home for remote parties |
+| A party created elsewhere | Both | The ownership index finds it; the wallet adopts it as local or remote |
+
+## Not described here
+
+The Cantor8 retail wallet uses a dedicated multisig home built on the Enterprise Wallet SDK. Its setup is internal to Cantor8 and not covered in these pages. The dedicated multisig home topology above is the general form of it.

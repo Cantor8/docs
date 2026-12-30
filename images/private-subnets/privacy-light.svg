@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" role="img" aria-labelledby="title desc">
+<title id="title">One payment, two very different audiences</title><desc id="desc">The same payment from Bank A to Bank B on two networks. On a typical public blockchain, Bank A, Bank B, Bank C, the network operators, and the public all see everything. On a private subnet, Bank A and Bank B see the payment, the network operators handle only encrypted data, and Bank C and the public see nothing.</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#1E40CC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="arrowb" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M9 1 L2 5 L9 9" fill="none" stroke="#1E40CC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<style>.flow{opacity:0;stroke-dasharray:0.1 200}@media (prefers-reduced-motion:no-preference){.flow{animation:flow 3.2s linear infinite}}@keyframes flow{0%{stroke-dashoffset:0;opacity:0}12%{opacity:1}60%{opacity:1}72%{stroke-dashoffset:-100;opacity:0}100%{stroke-dashoffset:-100;opacity:0}}</style>
+<rect width="1000" height="520" rx="20" fill="#FFFFFF"/>
+<text x="24" y="46" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="28" font-weight="650" text-anchor="start">One payment, two very different audiences</text>
+<rect x="24" y="76" width="464" height="420" rx="14" fill="#F5F7FE" stroke="#D9E1F4"/>
+<g transform="translate(48,98) scale(1.083)" fill="none" stroke="#1E40CC" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></g>
+<text x="86" y="118" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="650" text-anchor="start">Typical public blockchain</text>
+<text x="48" y="144" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Bank A pays Bank B, and everyone watches</text>
+<rect x="48" y="166" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="68" y="199" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Bank A</text>
+<text x="444" y="198" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees everything</text>
+<g transform="translate(287.5,181) scale(0.917)" fill="none" stroke="#1E40CC" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="48" y="230" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="68" y="263" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Bank B</text>
+<text x="444" y="262" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees everything</text>
+<g transform="translate(287.5,245) scale(0.917)" fill="none" stroke="#1E40CC" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="48" y="294" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="68" y="327" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Bank C</text>
+<text x="444" y="326" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees everything</text>
+<g transform="translate(287.5,309) scale(0.917)" fill="none" stroke="#1E40CC" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="48" y="358" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="68" y="391" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Network operators</text>
+<text x="444" y="390" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees everything</text>
+<g transform="translate(287.5,373) scale(0.917)" fill="none" stroke="#1E40CC" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="48" y="422" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="68" y="455" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">The public</text>
+<text x="444" y="454" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees everything</text>
+<g transform="translate(287.5,437) scale(0.917)" fill="none" stroke="#1E40CC" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="512" y="76" width="464" height="420" rx="14" fill="#F5F7FE" stroke="#D9E1F4"/>
+<g transform="translate(536,98) scale(1.083)" fill="none" stroke="#1E40CC" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></g>
+<text x="574" y="118" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="650" text-anchor="start">Your private subnet</text>
+<text x="536" y="144" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Bank A pays Bank B, and that stays with them</text>
+<rect x="536" y="166" width="416" height="52" rx="10" fill="#1E40CC"/>
+<text x="556" y="199" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Bank A</text>
+<text x="932" y="198" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="end">Sees the payment</text>
+<g transform="translate(767.2,181) scale(0.917)" fill="none" stroke="#FFFFFF" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="536" y="230" width="416" height="52" rx="10" fill="#1E40CC"/>
+<text x="556" y="263" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Bank B</text>
+<text x="932" y="262" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="end">Sees the payment</text>
+<g transform="translate(767.2,245) scale(0.917)" fill="none" stroke="#FFFFFF" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></g>
+<rect x="536" y="294" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="556" y="327" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Bank C</text>
+<text x="932" y="326" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees nothing</text>
+<g transform="translate(800.4,309) scale(0.917)" fill="none" stroke="#586C9F" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></g>
+<rect x="536" y="358" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="556" y="391" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Network operators</text>
+<text x="932" y="390" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Encrypted data only</text>
+<g transform="translate(742.3,373) scale(0.917)" fill="none" stroke="#586C9F" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></g>
+<rect x="536" y="422" width="416" height="52" rx="10" fill="#FFFFFF" stroke="#D9E1F4"/>
+<text x="556" y="455" fill="#14264B" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">The public</text>
+<text x="932" y="454" fill="#536589" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Sees nothing</text>
+<g transform="translate(800.4,437) scale(0.917)" fill="none" stroke="#586C9F" stroke-width="2.18" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></g>
+</svg>

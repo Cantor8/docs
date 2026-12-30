@@ -1,0 +1,164 @@
+---
+title: "Private subnets"
+sidebarTitle: "Introduction"
+description: "Your own Canton network. Shared with your partners, private to each of you, and built for high throughput."
+icon: "network-wired"
+tag: "BETA"
+mode: "wide"
+---
+
+{/* Explicit page styles also work in the editor, where Tailwind utilities are not built. */}
+<style>{`
+  [data-tf-diagram="light"] { display: block; }
+  [data-tf-diagram="dark"] { display: none; }
+  [data-tf-diagram="light"]:is(.dark *) { display: none; }
+  [data-tf-diagram="dark"]:is(.dark *) { display: block; }
+`}</style>
+
+**All the benefits of a blockchain. None of the exposure.**
+
+Settle with your partners on one shared ledger, in one atomic step, without showing your business to anyone else. Cantor8 brings the whole network: the nodes, the private synchronizer, and the wallets, tokens, and approvals on top.
+
+<div data-tf-diagram="light">
+  <img src="/images/private-subnets/network-light.svg" alt="Three organizations, Bank A, Bank B, and a token issuer, each run their own C8 node with Cantor8 products on top. All three nodes connect to one private synchronizer, which orders and confirms transactions but cannot read them. A node can also connect to the Global Synchronizer through an optional native bridge." />
+</div>
+<div data-tf-diagram="dark">
+  <img src="/images/private-subnets/network-dark.svg" alt="Three organizations, Bank A, Bank B, and a token issuer, each run their own C8 node with Cantor8 products on top. All three nodes connect to one private synchronizer, which orders and confirms transactions but cannot read them. A node can also connect to the Global Synchronizer through an optional native bridge." />
+</div>
+
+<CardGroup cols={3}>
+  <Card title="Private by design" icon="lock">
+    Each member sees only its own transactions. Even the network's operators can't read them.
+  </Card>
+
+  <Card title="Built for volume" icon="gauge-high">
+    High throughput on capacity that is all yours, and that grows as you add nodes.
+  </Card>
+
+  <Card title="Open when you want" icon="bridge">
+    A native bridge to the Global Synchronizer, for the day you need public assets or new partners.
+  </Card>
+</CardGroup>
+
+<Info>
+  **Private subnets are in beta.** We design and set up each network together with its members. [Talk to us](mailto:info@cantor8.tech?subject=Private%20subnet) about yours.
+</Info>
+
+## Privacy that public blockchains can't offer
+
+Shared ledgers promised to end reconciliation. For most institutions, the price was too high: on a typical public blockchain, competitors can watch every payment.
+
+A private subnet keeps the promise and drops the price. The parties to a deal share one record of it. The other members never see it.
+
+<div data-tf-diagram="light">
+  <img src="/images/private-subnets/privacy-light.svg" alt="The same payment from Bank A to Bank B on two networks. On a typical public blockchain, Bank A, Bank B, Bank C, the network operators, and the public all see everything. On a private subnet, Bank A and Bank B see the payment, the network operators handle only encrypted data, and Bank C and the public see nothing." />
+</div>
+<div data-tf-diagram="dark">
+  <img src="/images/private-subnets/privacy-dark.svg" alt="The same payment from Bank A to Bank B on two networks. On a typical public blockchain, Bank A, Bank B, Bank C, the network operators, and the public all see everything. On a private subnet, Bank A and Bank B see the payment, the network operators handle only encrypted data, and Bank C and the public see nothing." />
+</div>
+
+| | Typical public blockchain | Separate databases | Private subnet |
+| --- | --- | --- | --- |
+| **Confidential** | No, everyone sees everything | Yes | **Yes, by design** |
+| **One shared record** | Yes | No, you reconcile | **Yes** |
+| **Atomic settlement between companies** | Yes | No | **Yes** |
+| **You choose who joins** | No | Not applicable | **Yes** |
+| **You set the rules** | No | Only for yourself | **Yes, together** |
+| **Dedicated capacity** | No | Yes | **Yes** |
+
+## What you can build
+
+<div data-tf-diagram="light">
+  <img src="/images/private-subnets/use-cases-light.svg" alt="Four uses. Interbank settlement: Bank A and Bank B exchange cash and securities in one atomic swap. Digital and mobile money: an issuer supplies operators, who serve customers. Loyalty: an airline and a hotel share one points programme. Trading: orders are matched in memory and settled on the ledger." />
+</div>
+<div data-tf-diagram="dark">
+  <img src="/images/private-subnets/use-cases-dark.svg" alt="Four uses. Interbank settlement: Bank A and Bank B exchange cash and securities in one atomic swap. Digital and mobile money: an issuer supplies operators, who serve customers. Loyalty: an airline and a hotel share one points programme. Trading: orders are matched in memory and settled on the ledger." />
+</div>
+
+<Tabs>
+  <Tab title="Interbank" icon="building-columns">
+    **Settle in one step, not over days of messages and matching.** Each bank runs its own node and holds tokenised deposits. Payments, securities, and currency trades settle atomically: both sides move, or neither does. The other banks on the network never see the trade.
+
+    **Built with:** Token Factory, Enterprise Wallet, and Multisig.
+  </Tab>
+
+  <Tab title="Digital and mobile money" icon="mobile-screen">
+    **Launch money that you control.** The issuer creates and redeems it, and can freeze an account when the law requires it. Banks, agents, and mobile operators hold balances and serve their own customers on the same network.
+
+    **Built with:** Token Factory and Enterprise Wallet.
+  </Tab>
+
+  <Tab title="Loyalty" icon="gift">
+    **Turn separate points schemes into one currency.** Customers earn with an airline and spend at a hotel. The brands settle with each other on the same ledger, and each one keeps its customer activity to itself.
+
+    **Built with:** Token Factory and Enterprise Wallet.
+  </Tab>
+
+  <Tab title="Trading" icon="chart-line">
+    **Trade at full speed, settle with finality.** Your engine matches orders in memory, and net results settle atomically on the subnet. Firms get [high-frequency trading](/private-subnets/performance#high-frequency-trading) without exposing their positions on the ledger.
+
+    **Built with:** Enterprise Wallet, Token Factory, and your matching engine.
+  </Tab>
+</Tabs>
+
+## Everything you need, from one team
+
+<CardGroup cols={2}>
+  <Card title="C8 node" icon="server" href="/private-subnets/architecture#the-c8-node">
+    Cantor8's Canton node, with event streams, access control, and metrics built in. Every member runs its own.
+  </Card>
+
+  <Card title="Private synchronizer" icon="arrows-rotate" href="/private-subnets/architecture#operating-the-synchronizer-together">
+    Orders and confirms every transaction, without reading any. Run it alone, or share it between members.
+  </Card>
+
+  <Card title="Enterprise Wallet" icon="building-columns" href="/enterprise-wallet/introduction">
+    Hold and move assets with your own keys, through an API.
+  </Card>
+
+  <Card title="Token Factory" icon="coins" href="/token-factory/introduction">
+    Issue money, points, or securities, and stay in control of supply and compliance.
+  </Card>
+
+  <Card title="Multisig" icon="signature" href="/multisig/introduction">
+    Make several people, or several companies, approve what matters.
+  </Card>
+
+  <Card title="C8 Wallet & dApps" icon="/images/c8-wallet.svg" href="/wallet-sdk/introduction">
+    Let people sign in to your dApp and approve transactions themselves.
+  </Card>
+</CardGroup>
+
+## From idea to network
+
+<Steps>
+  <Step title="Design">
+    Tell us who the members are, what you want to settle, and how much of it. We propose the network, its governance, and the products it needs.
+  </Step>
+
+  <Step title="Build">
+    Cantor8 sets up the nodes, the synchronizer, and the products, and connects them to your systems. We choose Canton versions that work together across [Enterprise Wallet](/enterprise-wallet/introduction#versions), [Multisig](/multisig/introduction#versions-used), and the C8 node.
+  </Step>
+
+  <Step title="Prove">
+    Your members test it with your workload, including shared operation and the bridge if you use them.
+  </Step>
+
+  <Step title="Grow">
+    Add members, nodes, and synchronizers, or connect to the Global Synchronizer.
+  </Step>
+</Steps>
+
+<CardGroup cols={2}>
+  <Card title="Architecture and governance" icon="sitemap" href="/private-subnets/architecture">
+    What runs where, who sees what, who decides, and how the bridge works.
+  </Card>
+
+  <Card title="Scaling and performance" icon="gauge-high" href="/private-subnets/performance">
+    Where the throughput comes from, and how to trade at high frequency.
+  </Card>
+</CardGroup>
+
+<Card title="Let's design your network" icon="envelope" href="mailto:info@cantor8.tech?subject=Private%20subnet">
+  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech) with your idea. A few lines are enough to start.
+</Card>

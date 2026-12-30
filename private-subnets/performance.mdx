@@ -1,0 +1,123 @@
+---
+title: "Scaling and performance"
+description: "High throughput on capacity that is all yours, and settlement that keeps up with high-frequency trading."
+icon: "gauge-high"
+mode: "wide"
+---
+
+{/* Explicit page styles also work in the editor, where Tailwind utilities are not built. */}
+<style>{`
+  [data-tf-diagram="light"] { display: block; }
+  [data-tf-diagram="dark"] { display: none; }
+  [data-tf-diagram="light"]:is(.dark *) { display: none; }
+  [data-tf-diagram="dark"]:is(.dark *) { display: block; }
+`}</style>
+
+**Built for high throughput.** On a private subnet, nobody else's traffic slows you down. The capacity is yours, and you decide how far it grows.
+
+<div data-tf-diagram="light">
+  <img src="/images/private-subnets/scaling-light.svg" alt="Three stages of growth. Start: three nodes on one synchronizer. Add nodes: six nodes on one synchronizer. Add synchronizers: eight nodes across two synchronizers, one for payments and one for securities." />
+</div>
+<div data-tf-diagram="dark">
+  <img src="/images/private-subnets/scaling-dark.svg" alt="Three stages of growth. Start: three nodes on one synchronizer. Add nodes: six nodes on one synchronizer. Add synchronizers: eight nodes across two synchronizers, one for payments and one for securities." />
+</div>
+
+## Why it scales
+
+On many blockchains, every node processes every transaction, so adding nodes adds no capacity. Canton works differently.
+
+<CardGroup cols={2}>
+  <Card title="Nodes do only their own work" icon="diagram-project">
+    A node processes its own parties' transactions, not the whole network's. Spread the parties over more nodes, and the network handles more.
+  </Card>
+
+  <Card title="A light synchronizer" icon="feather">
+    It orders encrypted messages and collects confirmations. It doesn't run contracts or store their data, so it stays out of the way as load grows.
+  </Card>
+
+  <Card title="Many payments, one transaction" icon="layer-group">
+    One ledger transaction can settle a large group of payments, all or nothing.
+  </Card>
+
+  <Card title="Dedicated capacity" icon="server">
+    You choose the machines, the traffic limits, and where everything runs.
+  </Card>
+</CardGroup>
+
+## Ways to grow
+
+| Step | What it gives you |
+| --- | --- |
+| **Group payments** | More payments in each transaction. The Enterprise Wallet App does this with [auto-batch](/enterprise-wallet/app/auto-batch) |
+| **Submit in parallel** | Many transactions in progress at once. Balances are split into several holdings, so that transactions don't compete for the same one |
+| **Use larger machines** | More throughput and lower latency on each node |
+| **Add nodes** | More total capacity, as parties and their load spread out |
+| **Add synchronizers** | A separate lane for each workload, for example one for retail payments and one for securities. Contracts can move between them |
+| **Net before settling** | Fewer transfers. Only the difference between what parties owe each other is settled |
+
+Latency depends mostly on how many organizations must confirm a transaction, and on how far apart their nodes are. We design the contracts and the network so that each transaction involves only the organizations it needs.
+
+## High-frequency trading
+
+**The speed of a central engine, with the certainty of a ledger.** Matching stays in memory, where it is fastest. Results settle on the subnet: final, atomic, and private.
+
+<div data-tf-diagram="light">
+  <img src="/images/private-subnets/trading-light.svg" alt="Trading firms send orders to the venue's matching engine, which runs in memory. Trades go to risk and netting. Net amounts go to the private subnet, where they settle atomically. Settlement updates the locked assets, and confirmed balances return to the matching engine." />
+</div>
+<div data-tf-diagram="dark">
+  <img src="/images/private-subnets/trading-dark.svg" alt="Trading firms send orders to the venue's matching engine, which runs in memory. Trades go to risk and netting. Net amounts go to the private subnet, where they settle atomically. Settlement updates the locked assets, and confirmed balances return to the matching engine." />
+</div>
+
+<Steps>
+  <Step title="Fund">
+    Firms lock assets for trading on the subnet.
+  </Step>
+
+  <Step title="Match">
+    The venue's engine matches orders in memory, at full speed, and checks them against the locked balances.
+  </Step>
+
+  <Step title="Net">
+    At the interval you choose, trades are reduced to what each firm owes or receives.
+  </Step>
+
+  <Step title="Settle">
+    The net amounts settle atomically on the subnet, delivery against payment.
+  </Step>
+</Steps>
+
+<CardGroup cols={2}>
+  <Card title="Matching never waits" icon="bolt">
+    The ledger settles in the background, so it doesn't slow the engine down.
+  </Card>
+
+  <Card title="Less settlement risk" icon="shield-halved">
+    Positions settle through the day, not in an end-of-day file. A shorter interval means less exposure.
+  </Card>
+
+  <Card title="Fewer transfers" icon="compress">
+    Many trades between the same firms become one net amount per firm and asset.
+  </Card>
+
+  <Card title="Positions stay private" icon="eye-slash">
+    A firm's settlements are not visible to its competitors on the ledger.
+  </Card>
+</CardGroup>
+
+<Info>
+  You keep your matching engine, your risk checks, and your rules for locking assets. Cantor8 provides the network and the settlement layer, and designs the connection with you.
+</Info>
+
+## Size your network
+
+Every network is sized for its workload. To start, tell us:
+
+- How many payments or trades you expect, on average and at peak
+- How many organizations confirm a typical transaction
+- How fast a payment must be final
+- How many organizations will run nodes, and where
+- Whether you need the Global Synchronizer
+
+<Card title="Let's design your network" icon="envelope" href="mailto:info@cantor8.tech?subject=Private%20subnet">
+  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech), and we'll plan a first setup with you.
+</Card>

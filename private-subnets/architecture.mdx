@@ -1,0 +1,131 @@
+---
+title: "Architecture and governance"
+description: "The components of a private subnet, who sees what, who makes decisions, and how it connects to the Global Synchronizer."
+icon: "sitemap"
+---
+
+## The components
+
+```mermaid
+flowchart TB
+    subgraph A["Bank A"]
+        AA["Wallets and apps"] --> AN["C8 node"]
+    end
+    subgraph B["Bank B"]
+        BA["Wallets and apps"] --> BN["C8 node"]
+    end
+    subgraph C["Issuer"]
+        CA["Token Factory"] --> CN["C8 node"]
+    end
+    subgraph S["Private synchronizer"]
+        SQ["Sequencers"]
+        MD["Mediators"]
+    end
+    AN <--> S
+    BN <--> S
+    CN <--> S
+    AN <-.->|optional| G["Global Synchronizer"]
+    CN <-.->|optional| G
+```
+
+| Component | What it does | Who runs it |
+| --- | --- | --- |
+| **C8 node** | Stores its organization's contracts, checks transactions, and serves the ledger API | Each member |
+| **Sequencers** | Put encrypted messages in order and deliver them | One operator, or several members |
+| **Mediators** | Collect the confirmations and declare each transaction accepted or rejected | One operator, or several members |
+| **Cantor8 products** | Wallets, token issuance, and shared approvals | The members that need them |
+
+### The C8 node
+
+The C8 node is a Canton participant that Cantor8 packages for private networks. It is built on open-source Canton, with additions for operations and integration:
+
+- **Ledger API:** the standard Canton JSON Ledger API, so existing Canton applications can connect.
+- **Event streams:** ledger updates, and each stage of a transaction from submission to commit, published to Kafka.
+- **Access control:** signed tokens, checked by the node, with rights for each ledger user.
+- **Operations:** PostgreSQL storage, Prometheus metrics, a container image, and a Helm chart.
+
+### Products on top
+
+| You need | Use |
+| --- | --- |
+| Hold and move assets with your own keys | [Enterprise Wallet](/enterprise-wallet/introduction) |
+| Issue money, points, or securities | [Token Factory](/token-factory/introduction) |
+| Require several people or companies to approve | [Multisig](/multisig/introduction) |
+| Let people approve transactions in a dApp | [C8 Wallet & dApps](/wallet-sdk/introduction) |
+
+Cantor8 configures the products you choose for your network.
+
+## Who sees what
+
+Canton splits each transaction into parts and sends each part only to the nodes that are entitled to it.
+
+| Who | Sees |
+| --- | --- |
+| A party to the transaction, and its node | The parts that involve it |
+| Another member of the subnet | Nothing about the transaction. Members do see which nodes and parties exist on the network, so don't put private details in party names |
+| The synchronizer operators | Encrypted messages, their size, and which members and parties are involved. Not the content |
+| The public | Nothing |
+
+<Note>
+  A token's issuer usually signs every holding of that token. Its node then sees every transfer of it. Decide who the issuer is with this in mind.
+</Note>
+
+## Governance
+
+Decisions are made at three levels. Each one can need the agreement of several organizations.
+
+| Level | What is decided | How it is enforced |
+| --- | --- | --- |
+| **Network** | Who joins, the network's parameters, and who operates it | The synchronizer can have several owners. A change takes effect when enough of them sign |
+| **Asset** | Who can mint, burn, pause, and freeze | The token's contracts. See [Token Factory roles](/token-factory/roles) |
+| **Account** | Who approves a transfer | [Multisig](/multisig/concepts): the ledger refuses a transaction with too few signatures |
+
+For example, seven banks can own a network and require five signatures to admit a member. The central issuer can require two of its officers to approve each mint.
+
+### Operating the synchronizer together
+
+| Setup | Choose it when |
+| --- | --- |
+| **One operator** | One organization is trusted to run the network. It is the simplest and has the lowest latency |
+| **Several operators** | No member should be able to stop or change the network alone |
+
+With several operators, sequencers agree on the order through a Byzantine fault tolerant protocol. It keeps working while **fewer than one third** of them fail or misbehave, so tolerating one failure takes at least four operators. Mediators can also need a threshold to approve each transaction.
+
+## Bridge to the Global Synchronizer
+
+A Canton node can connect to several synchronizers at once. Each contract is assigned to one of them, and Canton can **reassign** it to another. No separate bridge operator holds the assets, and no wrapped copy is created.
+
+```mermaid
+sequenceDiagram
+    participant N as Your node
+    participant P as Private synchronizer
+    participant G as Global Synchronizer
+    N->>P: Unassign the contract
+    P-->>N: Confirmed
+    N->>G: Assign the contract
+    G-->>N: Confirmed
+    Note over N,G: The contract is now on the Global Synchronizer
+```
+
+Between the two steps, the contract exists but cannot be used. If the second step is delayed, it can be sent again.
+
+You can start with no connection at all, and add it later for the members that need it.
+
+### What can move
+
+A contract can move only if both of these are true:
+
+- Every party with a stake in it, such as the holder and the issuer, is hosted on a node connected to **both** networks.
+- Those nodes have approved the contract's code package on the target network.
+
+<Warning>
+  Canton Coin cannot move into a private subnet, because the parties that sign it are not connected to yours. The same goes for any token whose issuer has not joined. To use such an asset, settle that part on the Global Synchronizer.
+</Warning>
+
+A single transaction runs on one synchronizer. To trade a private asset against a public one atomically, first move the private asset to the Global Synchronizer.
+
+## Learn more
+
+- [Multiple synchronizers](https://docs.canton.network/overview/learn/multi-synchronizer), in the Canton documentation
+- [Decentralized ownership and thresholds](https://docs.canton.network/overview/reference/decentralization), in the Canton documentation
+- [Scaling and performance](/private-subnets/performance)

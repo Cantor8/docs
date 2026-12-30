@@ -1,0 +1,88 @@
+---
+title: "Private subnets"
+sidebarTitle: "Introduction"
+description: "Run a private Canton network for one organization or many, with Cantor8's products on top and an optional bridge to the Global Synchronizer."
+icon: "network-wired"
+tag: "BETA"
+---
+
+<Warning>
+  **Beta.** Cantor8 sets up each private subnet together with the organizations that will use it. Contact [info@cantor8.tech](mailto:info@cantor8.tech) to plan one.
+</Warning>
+
+A **private subnet** is a Canton network that you and your partners control. It has its own synchronizer, its own members, and its own rules. Each organization runs its own node and sees only the transactions it is part of.
+
+It speaks the same protocol as the public Canton Network. If you need public assets or counterparties later, your nodes can also connect to the Global Synchronizer.
+
+<Note>
+  Canton's own documentation calls the private synchronizer a [dedicated synchronizer](https://docs.canton.network/global-synchronizer/extension-synchronizers/hybrid-synchronizer-pattern).
+</Note>
+
+## Why a private subnet
+
+A shared ledger removes reconciliation: every party to a deal works from the same record, and a trade settles completely or not at all. On most blockchains, the price is that everyone sees everything. Canton does not work that way.
+
+| | Typical public blockchain | Separate databases | Private subnet |
+| --- | --- | --- | --- |
+| Who sees a transaction | Everyone | Each company sees its own copy | Only the parties involved |
+| One shared record | Yes | No, you reconcile | Yes, among the parties involved |
+| Atomic settlement between companies | Yes | No | Yes |
+| Who can join | Anyone | Not applicable | Members you admit |
+| Who sets the rules | The public network | Each company | The members, by the thresholds you agree |
+| Capacity | Shared with everyone | Your own | Your own |
+
+## What you get
+
+<CardGroup cols={2}>
+  <Card title="Private synchronizer" icon="arrows-rotate">
+    Orders and confirms transactions. It cannot read their content. One organization can run it, or several together.
+  </Card>
+
+  <Card title="C8 node" icon="server">
+    Cantor8's Canton participant node. Each organization runs its own, and its data stays there.
+  </Card>
+
+  <Card title="Cantor8 products on top" icon="layer-group">
+    Wallets, token issuance, and shared approvals, built on the same ledger API and token standard as on the public network.
+  </Card>
+
+  <Card title="Optional bridge" icon="bridge">
+    Connect nodes to the Global Synchronizer when you need it, and move eligible contracts between the two networks.
+  </Card>
+</CardGroup>
+
+## What you can build
+
+### Interbank payments and settlement
+
+Each bank runs a node and issues or holds tokenised deposits. Banks pay each other and settle securities or currency trades atomically: both sides move, or neither does. Other banks on the network don't see the trade.
+
+### Digital and mobile money
+
+An issuer creates and redeems the money. Banks, agents, and mobile operators hold balances and serve customers. The issuer controls supply and can freeze an account, with [Token Factory](/token-factory/introduction).
+
+### Loyalty systems
+
+Several brands share one points programme. Members earn with one brand and spend with another, and the brands settle with each other on the same ledger. A brand sees only its own customers' activity.
+
+### Trading and post-trade
+
+Venues match orders at their own speed and settle the results on the subnet. See [high-frequency trading](/private-subnets/performance#high-frequency-trading).
+
+## What to know during beta
+
+- **The setup is done with you.** There is no self-service installer. Cantor8 agrees the members, hosting, governance, and versions with you first.
+- **Versions must line up.** The C8 node runs Canton 3.5 today, while [Enterprise Wallet](/enterprise-wallet/introduction#versions) and [Multisig](/multisig/introduction#versions-used) need 3.6 or later. The combination for your network is agreed during planning.
+- **Shared operation and the bridge are designed per network.** Both rely on standard Canton features. Plan time to test them with your members.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Architecture and governance" icon="sitemap" href="/private-subnets/architecture">
+    The components, who sees what, who decides, and how the bridge works.
+  </Card>
+
+  <Card title="Scaling and performance" icon="gauge-high" href="/private-subnets/performance">
+    Measured throughput, how to scale, and how to design for high-frequency trading.
+  </Card>
+</CardGroup>

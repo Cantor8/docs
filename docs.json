@@ -160,6 +160,16 @@
             ]
           }
         ]
+      },
+      {
+        "anchor": "Private subnets",
+        "icon": "network-wired",
+        "tag": "BETA",
+        "pages": [
+          "private-subnets/introduction",
+          "private-subnets/architecture",
+          "private-subnets/performance"
+        ]
       }
     ]
   },

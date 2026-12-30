@@ -17,7 +17,6 @@ icon: "code"
 | `getLedgerUpdates()` | `input?: GetLedgerUpdatesInput` | `Promise<LedgerUpdatesPayload>` |
 | `getAccounts()` | `instrumentId?: string` | `Promise<AccountListPayload>` |
 | `send()` | `input: SendInput` | `Promise<SubmitTransferResultPayload>` |
-| `createSwapOffer()` | `input: CreateSwapOfferInput` | `Promise<SubmitTransferResultPayload>` |
 | `signMessage()` | `message: string, partyId?: string` | `Promise<string>` |
 | `signAndExecute()` | `input: SignAndExecuteInput` | `Promise<void>` |
 | `checkTxStatusById()` | `input: { txId: string; partyId?: string }` | `Promise<TransferStatusResponsePayload>` |
@@ -157,14 +156,18 @@ type InstrumentListPayload = {
 
 ## getActiveContracts
 
-Returns active contracts visible to the connected account. You can filter the Scanner active contract set by template or interface.
+Returns active contracts visible to the connected account. You can filter them by template or interface.
+
+<Note>
+  `getActiveContracts` and `getLedgerUpdates` need `validator.scannerApiUrl` on the account. If a saved session does not have it, disconnect and connect again.
+</Note>
 
 ```ts
 getActiveContracts(input?: GetActiveContractsInput): Promise<ActiveContractsPayload>
 ```
 
 <ParamField path="partyId" type="string">
-  Account party ID. Defaults to the connected primary account. Direct provider requests can only use the primary account.
+  Connected account to read as. Defaults to the primary account. The SDK refuses a party that is not connected, without sending a request.
 </ParamField>
 
 <ParamField path="templateIds" type="string[]">
@@ -220,7 +223,7 @@ getLedgerUpdates(input?: GetLedgerUpdatesInput): Promise<LedgerUpdatesPayload>
 ```
 
 <ParamField path="partyId" type="string">
-  Account party ID. Defaults to the connected primary account. Direct provider requests can only use the primary account.
+  Connected account to read as. Defaults to the primary account. The SDK refuses a party that is not connected, without sending a request.
 </ParamField>
 
 <ParamField path="templateIds" type="string[]">
@@ -296,6 +299,8 @@ type AccountListPayload = {
     validator: {
       id: string
       name: string
+      scannerApiUrl?: string
+      backendApiUrl?: string
     }
     holdings: Array<{
       instrumentId: string
@@ -323,7 +328,7 @@ type AccountListPayload = {
 </ResponseField>
 
 <ResponseField name="validator" type="ValidatorInfo">
-  Validator assigned to the account as `{ id: string, name: string }`.
+  Validator assigned to the account. `scannerApiUrl` and `backendApiUrl` are the services that the SDK calls for this account.
 </ResponseField>
 
 ---
@@ -363,62 +368,6 @@ send(input): Promise<SubmitTransferResultPayload>
 <ResponseField name="txId" type="string">
   Transaction ID assigned by the Canton ledger. Use it with `checkTxStatusById`.
 </ResponseField>
-
----
-
-## createSwapOffer
-
-Creates a multi-leg swap offer and opens the wallet approval UI. Amounts in swap legs are decimal strings.
-
-```ts
-createSwapOffer(input: {
-  partyId: string;
-  swap: MultiLegSwapSpecRequest;
-  commandId?: string;
-}): Promise<SubmitTransferResultPayload>
-```
-
-<ParamField path="partyId" type="string" required>
-  Party creating the swap offer.
-</ParamField>
-
-<ParamField path="commandId" type="string">
-  Optional idempotency key for the submission.
-</ParamField>
-
-<ParamField path="swap.swapId" type="string" required>
-  Unique identifier for the swap.
-</ParamField>
-
-<ParamField path="swap.acceptorPartyId" type="string" required>
-  Party allowed to accept the swap.
-</ParamField>
-
-<ParamField path="swap.creatorLegs" type="SwapLegRequest[]" required>
-  Assets the creator provides. Each leg contains `receiver`, `instrument`, `amount`, `legId`, and an optional `reason`.
-</ParamField>
-
-<ParamField path="swap.acceptorLegs" type="SwapLegRequest[]" required>
-  Assets the acceptor provides. Each leg uses the same shape as a creator leg.
-</ParamField>
-
-<ParamField path="swap.creatorTransferLegs" type="SwapTransferLegRequest[]" required>
-  Additional transfer legs supplied by the creator. Pass an empty array when the swap has none.
-</ParamField>
-
-<ParamField path="swap.settleBefore" type="string" required>
-  ISO 8601 timestamp after which the swap can no longer settle.
-</ParamField>
-
-<ParamField path="swap.meta" type="Record<string, string>" required>
-  Application metadata for the swap. Pass an empty object when you have no metadata.
-</ParamField>
-
-<ResponseField name="txId" type="string">
-  Transaction ID assigned after the wallet submits the swap offer.
-</ResponseField>
-
-See [Multi-leg swap offers](/wallet-sdk/transfer-types#multi-leg-swap-offers) for a complete example.
 
 ---
 

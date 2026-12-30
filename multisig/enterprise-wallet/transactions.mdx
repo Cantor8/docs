@@ -1,10 +1,19 @@
 ---
-title: "Transactions"
+title: "Multisig transactions with the SDK"
+sidebarTitle: "SDK: transactions"
 description: "Sign and execute a multisig party's transactions with held and foreign owners, reject them, let them expire, and review what is pending."
 icon: "right-left"
 ---
 
-A multisig party uses the same transaction calls as any external party: `externalPrepare`, `externalExecute`, `externalSignAndExecute`, and `externalSubmit`. It differs only in how many signatures an execute needs. There is no separate approve call: an execute with one more owner's signature is the next approval.
+A multisig party uses the [same transaction calls](/enterprise-wallet/sdk/transactions) as any external party. The only difference is that a transaction needs several signatures. There is no separate approve call: each execute call with one more owner's signature is the next approval.
+
+Choose how to collect approvals:
+
+| Way | Use it when |
+| --- | --- |
+| [Approve first, sign at the end](#approve-the-intent-sign-at-the-end) | All approving owners' keys are in this wallet |
+| [Sign one by one](#approve-the-prepared-bytes) | Some owners sign elsewhere, or each owner must see the exact transaction |
+| [Prepare without signing](#prepare-without-a-signature) | This wallet holds none of the owners' keys |
 
 ## Approve the intent, sign at the end
 
@@ -69,6 +78,14 @@ def payWithForeignOwner(
 
 A complete transaction stays complete. Calling execute again, with any owner's signature, sends it again, and the participant deduplicates by command id. So a send that failed can be retried without landing twice.
 
+## Prepare without a signature
+
+A wallet can also start a transaction when it holds no owner's key. This is common for a [multisig home](/multisig/deployment-topologies) that only hosts the party.
+
+Call `externalSignAndExecute`, `externalSubmit`, or a token call without `signers`. The transaction is recorded without a signature, and the result is `AwaitingSignatures(0, threshold)`. The owners then find it with `pendingTransactions`, and sign it. The wallet publishes a `TransactionChanged` event with the step `Record`.
+
+If enough owners have already signed the same transaction, the call sends it.
+
 ## Sign for a transaction executed elsewhere
 
 When the party's home is another application, your wallet signs only. `signTransaction` checks the transaction and signs its hash with a held owner's key. Nothing is logged or sent; the signature goes to the home's execute call.
@@ -108,7 +125,7 @@ A transaction that does not gather enough signatures by its maximum record time 
 
 ## Tokens
 
-Every write of `TokenStandard` takes `signers`, exactly as `externalSubmit` does. A transfer, batch, swap, preapproval, or bridge call from a multisig party is the same call with the approving held owners named.
+Most write calls of [`TokenStandard`](/enterprise-wallet/sdk/tokens) take `signers`. Name the held owners who approve:
 
 ```scala
 def transfer(tokens: TokenStandard, treasury: PartyId, receiver: PartyId, usdc: InstrumentId, approvers: Set[PartyId])
@@ -119,7 +136,13 @@ def transfer(tokens: TokenStandard, treasury: PartyId, receiver: PartyId, usdc: 
   )
 ```
 
-Without `signers` a multisig party's call is refused with `WalletError.NotExternal`. With fewer than the threshold it comes back `AwaitingSignatures`, and the other owners sign with `externalSignAndExecute` in their own wallets. The holdings the call picked stay reserved until the transaction's maximum record time, so a concurrent call takes other holdings.
+With fewer signers than the threshold, the result is `AwaitingSignatures`, and the other owners sign with `externalSignAndExecute`. The holdings stay reserved until the transaction expires, so other transfers use different ones.
+
+| Call | With a multisig party |
+| --- | --- |
+| `transfer`, `respond`, `preapprove`, `withdrawAllocation`, `withdrawExpired`, and the USDC bridge calls | Work with `signers` |
+| `merge`, `split`, `maintain`, `collectRewards` | Work with `signers`, only in the wallet that hosts the party |
+| `batchSend` | Not supported. Refused with `WalletError.NotExternal` |
 
 ## Review what is pending
 
@@ -135,13 +158,15 @@ def review(wallet: EnterpriseWallet, tokens: TokenStandard, held: Set[PartyId]) 
   yield pending.zip(intents)
 ```
 
+Some transactions are routine: a wallet's automation takes back an expired transfer, mints a USDC deposit, or merges holdings. To sign those without asking an owner, use `TokenStandard.automationCommand(record)`. It returns the command only if the transaction does exactly one of these things and is still due, and `None` for everything else.
+
 Other listings:
 
 - `transactionsOfParties(parties, filter)`: a party's transactions, `Pending` or `All`.
 - `completionsOf(parties)`: the completions of the parties' commands, with what was asked.
 - `WalletStore.listExecuted(commandId)`: one record per execute call, so this is the approval history of a command: who signed, when, and how each call ended.
 
-All listings take `since` and `limit` and page by write time. A reader keeps the greatest time it saw and asks again from a little before it. The wallet also publishes a `TransactionChanged` event on every write, with the step: `Sign`, `Sent`, `Reject`, or `Cancel`.
+All listings take `since` and `limit` and page by write time. A reader keeps the greatest time it saw and asks again from a little before it. The wallet also publishes a `TransactionChanged` event on every write, with the step: `Record`, `Sign`, `Sent`, `Reject`, or `Cancel`.
 
 ## Errors to expect
 
@@ -149,7 +174,7 @@ All listings take `since` and `limit` and page by write time. A reader keeps the
 | --- | --- |
 | `WalletError.NotMultisig` | `signers` given for a party that is not multisig |
 | `WalletError.NotOwner` | A signer is not held here, or is not one of the party's owners |
-| `WalletError.NotExternal` | A token write on a multisig party without `signers` |
+| `WalletError.NotExternal` | `batchSend` from a multisig party, or a token call without `signers` on a [remote](/enterprise-wallet/sdk/remote-parties) one |
 | `WalletError.UnexpectedTransaction` | The transaction is not what was asked: the hash, the acting party, or the root nodes differ |
 | `MultisigError.NotAnOwner` | A signature from a party that is not an owner, or was removed since |
 | `MultisigError.TransactionDone` | A reject of a complete, rejected, or cancelled transaction |

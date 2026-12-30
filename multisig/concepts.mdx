@@ -4,7 +4,7 @@ description: "The terms the multisig pages use: parties, owners, thresholds, pro
 icon: "book"
 ---
 
-This page defines the terms used across the multisig section. Canton basics such as parties, participants, and the synchronizer are summarized first. For Canton identifiers in general, see [Wallet SDK core concepts](/wallet-sdk/core-concepts).
+This page defines the terms used across the multisig section. Canton basics such as parties, participants, and the synchronizer are summarized first. For Canton identifiers in general, see [Core concepts](/wallet-sdk/core-concepts).
 
 ## Canton terms
 
@@ -72,7 +72,7 @@ In-memory versions ship for tests and local runs. See [Storage](/multisig/multis
 
 ## Held and foreign owners
 
-These terms come from the Enterprise Wallet SDK, which is both an application and an owner's wallet at once.
+These terms describe owners from the point of view of one wallet, such as an [Enterprise Wallet App](/enterprise-wallet/introduction) or a service built with its SDK.
 
 - A **held owner** is one whose key is in the wallet's store. The wallet signs for it, but only in a call that names the owner, after your application decided that owner approves.
 - A **foreign owner** is any other owner. Its signatures come back from its own wallet as JSON and are verified against the key published on the synchronizer.
@@ -81,7 +81,7 @@ Nothing signs on its own. No event and no incoming signature makes the wallet si
 
 ## Home and remote parties
 
-Also Enterprise Wallet SDK terms. Every party has exactly one **home**: the wallet whose participant hosts it and, for a multisig party, whose SDK and stores hold its proposals and transactions. The home prepares and executes, keeps the logs, and tracks completions.
+These terms matter when you connect several wallets with the [Enterprise Wallet SDK](/enterprise-wallet/sdk/remote-parties). Every party has exactly one **home**: the wallet whose participant hosts it and, for a multisig party, whose SDK and stores hold its proposals and transactions. The home prepares and executes, keeps the logs, and tracks completions.
 
 In any other wallet that has the party, it is **remote**. A remote party's record says only that it lives elsewhere. An **interconnect** finds the home and forwards every ledger-bound call there, while signing stays in the wallet that holds the key.
 

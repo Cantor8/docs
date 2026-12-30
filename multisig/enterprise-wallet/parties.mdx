@@ -1,10 +1,18 @@
 ---
-title: "Parties"
+title: "Multisig parties with the SDK"
+sidebarTitle: "SDK: parties"
 description: "Propose a multisig party, approve it with held owners, take a foreign owner's signatures, adopt a party created elsewhere, and change owners."
 icon: "users"
 ---
 
-A multisig party is proposed, approved by every owner, and published. The wallet signs only for **held** owners, and only in a call that names the owner. A **foreign** owner signs in its own wallet and sends its signatures back as JSON.
+A multisig party is proposed, approved by every owner, and then created on the ledger. [Lifecycle](/multisig/lifecycle) explains the steps. This page shows the calls.
+
+Two words come up often:
+
+- A **held** owner is one whose key is in this wallet. The wallet signs for it, but only in a call that names it.
+- A **foreign** owner is one whose key is elsewhere. It signs in its own software, and you submit its signatures.
+
+This page assumes a wallet with [multisig set up](/multisig/enterprise-wallet/sdk-setup).
 
 ## Propose a party
 
@@ -52,7 +60,7 @@ def custodianSigns(
   wallet.submitProposalSignatures(treasury, owner = o3, signatures)
 ```
 
-How the proposal reaches the foreign owner is your application's channel. The proposal has a JSON codec, so it can travel as it is. A foreign wallet that runs the Enterprise Wallet SDK signs with `signProposal`, below; one that runs the multisig SDK uses its pure `verifiedHashes` check; any other wallet signs each hash's bytes with the owner's Ed25519 key.
+How the proposal reaches the foreign owner is your application's channel. You can send the proposal as JSON. A foreign wallet that runs the Enterprise Wallet SDK signs with `signProposal`, below; one that runs the multisig SDK uses its pure `verifiedHashes` check; any other wallet signs each hash's bytes with the owner's Ed25519 key.
 
 ## Co-sign a party another organization hosts
 
@@ -121,4 +129,4 @@ def toApprove(wallet: EnterpriseWallet, held: Set[PartyId]) =
 - `proposal(id)` and `proposalsOfParty(partyId)`: one proposal, or a party's creation and every change.
 - `multisigPartiesOf(owner)`: the parties an owner owns, including parties other applications created. It reads the ownership index, so `trackOwnership` must run.
 
-The wallet also publishes a `ProposalChanged` event on every proposal write. Subscribe by owner to learn when a held owner has something to approve, or when a foreign owner's signature arrived. See [Basics](/multisig/enterprise-wallet-sdk/basics#events).
+The wallet also publishes a `ProposalChanged` event on every proposal write. Subscribe by owner to learn when a held owner has something to approve, or when a foreign owner's signature arrived. See [Events](/enterprise-wallet/sdk/events).

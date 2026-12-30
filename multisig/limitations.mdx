@@ -6,15 +6,20 @@ icon: "triangle-exclamation"
 
 ## Availability
 
-Multisig is in **beta**. It is deployed and tested inside Cantor8 first. Enterprise customers get access after that phase, through the new Enterprise Wallet application and the SDKs.
+Multisig is in **beta**. It is deployed and tested inside Cantor8 first. Enterprise customers get access after that phase, through the [Enterprise Wallet App](/multisig/enterprise-wallet/app) and the SDKs.
 
-- The current Enterprise Wallet application has its own multisig implementation, which these pages do not describe. The application that replaces it is built on the Enterprise Wallet SDK and uses the multisig described here. All existing parties, multisig parties included, will be migrated to the new application once it is ready.
 - Both SDKs are pre-1.0. A release can change the API or the shape of stored rows. Pin the versions on the [introduction](/multisig/introduction#versions-used) and plan a migration when you upgrade.
-- Contact [integrations@cantor8.io](mailto:integrations@cantor8.io) to join the beta.
+- Contact [info@cantor8.tech](mailto:info@cantor8.tech) to join the beta.
 
 ## Not supported yet
 
-These are known gaps at the pinned versions. Each is a candidate for a later release.
+These are known gaps. Each is a candidate for a later release.
+
+**Enterprise Wallet App**
+
+- Multisig accounts cannot use [auto-batch](/enterprise-wallet/app/auto-batch), batch transfers, or [preapprovals](/enterprise-wallet/app/api-guide#preapprovals).
+- Two Apps cannot connect to each other. An owner whose key is elsewhere sends its signatures to you, and you submit them. To connect wallets directly, use the SDK.
+- Any valid token can approve as any owner whose key is in that App. See [Who can approve](/multisig/enterprise-wallet/app#who-can-approve).
 
 **Parties and owners**
 
@@ -22,13 +27,14 @@ These are known gaps at the pinned versions. Each is a candidate for a later rel
 - Owners must sign with Ed25519 root keys. A party with a signing key of another kind is refused.
 - A party created outside the SDK can be changed only if it is in the SDK's shape: its namespace holds no other party, and its signing keys are its owners' root keys, each once. The SDK does not repair parties.
 - Creating a party across wallets, with the topology generated on one participant and signed in another wallet, is not in the Enterprise Wallet SDK. Create the party at its home and adopt it elsewhere.
-- Canton protocol version 31, introduced with Canton 3.7, is not supported by the multisig SDK.
+- The multisig SDK supports Canton 3.6. On Canton 3.7 with protocol version 37, a party can be hosted with a new form of the topology mapping (`PartyToParticipant` version 31). The SDK refuses such a party, both as an owner and as a multisig party.
 
 **Transactions**
 
 - There is no proposer-side cancel of a proposal. An owner rejects it instead.
 - An owner's rejection removes its signature and can block the threshold. It cannot stop someone who gathered enough signatures elsewhere from executing the prepared transaction.
-- Merge and split of holdings on a remote party are refused. Call them at the party's home.
+- A multisig party cannot send batches with `batchSend`.
+- On a remote party, the token calls `merge`, `split`, `maintain`, and `collectRewards` are refused. Call them at the party's home.
 - Remote internal parties are not supported. Their calls go to the home directly.
 
 **Operations**

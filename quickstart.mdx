@@ -1,37 +1,51 @@
 ---
 title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+description: "Go straight to the first steps for what you are building."
 icon: "rocket"
 ---
 
-This page is the **fastest path into the product docs**. Pick the section that matches what you're building — each one is a self-contained guide.
+Pick what you are building. Each card opens a guide that takes you to a first result. If you are not sure which product fits, start with [Choose your path](/choose-your-path).
 
-If you're not sure which product fits, start with [Choose your path](/choose-your-path).
+<CardGroup cols={2}>
+  <Card title="Connect your dApp to C8 Wallet" icon="/images/c8-wallet.svg" href="/wallet-sdk/quick-start">
+    Connect a user's wallet and submit a first transfer from your dApp.
 
-## Pick your starting point
-
-<CardGroup cols={3}>
-  <Card title="Wallet SDK" icon="plug" href="/wallet-sdk/quick-start">
-    Connect a Canton wallet and submit your first transfer from a dApp.
-
-    **Best for:** dApp developers integrating wallet connectivity.
+    **You need:** a web app. Install from npm.
   </Card>
 
-  <Card title="Enterprise Wallet" icon="building-columns" href="/enterprise-wallet/docker-compose-deployment">
-    Run the self-custodial wallet service with Docker Compose.
+  <Card title="Run the Enterprise Wallet App" icon="building-columns" href="/enterprise-wallet/app/get-started">
+    Start your own wallet service with Docker Compose, create an account, and send a transfer.
 
-    **Best for:** institutions standing up custody and settlement infrastructure.
+    **You need:** a Canton participant and Docker.
   </Card>
 
-  <Card title="Token Factory" icon="coins" href="/token-factory/launch">
-    Scope and onboard a new tokenised asset with the C8 team.
+  <Card title="Build with the Enterprise Wallet SDK" icon="cube" href="/enterprise-wallet/sdk/installation">
+    Add the wallet to your own service as a library.
 
-    **Best for:** issuers launching a stablecoin, security, or RWA.
+    **You need:** a Canton participant and a Scala 3 service.
+  </Card>
+
+  <Card title="Launch a token" icon="coins" href="/token-factory/launch">
+    Set up a stablecoin, security, or real-world asset with the Cantor8 team.
+
+    **You need:** a Canton participant and an agreed token design.
+  </Card>
+
+  <Card title="Get a validator" icon="server" href="/validator-as-a-service/onboarding-and-operations">
+    Have Cantor8 set up and operate a Canton validator for you.
+
+    **You need:** a short scoping call with the Cantor8 team.
+  </Card>
+
+  <Card title="Require several approvals" icon="signature" href="/multisig/introduction">
+    Create a party whose transactions need more than one owner to sign.
+
+    **You need:** the Enterprise Wallet App or SDK, or your own wallet code.
   </Card>
 </CardGroup>
 
 ## Get help
 
 <Card title="Talk to the C8 team" icon="envelope" href="mailto:info@cantor8.tech">
-  Reach out at [**info@cantor8.tech**](mailto:info@cantor8.tech) to discuss your use case, get credentials, or scope a custom integration.
+  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech) to discuss your use case or to get access.
 </Card>

@@ -1,0 +1,96 @@
+---
+title: "Auto-batch"
+description: "Queue transfers as orders and let the Enterprise Wallet App group, submit, and retry them."
+icon: "layer-group"
+---
+
+Auto-batch is for high volumes. Your system queues each transfer as an **order**. In the background, the App groups the orders of each sender into a **batch** of up to 200 and submits it as one transaction.
+
+Use it when you send more transfers than you want to submit and track one by one. For a few transfers, use [`/transfer`](/enterprise-wallet/app/api-guide#transfers).
+
+## Turn it on
+
+<Steps>
+  <Step title="Configure the tokens and the batch contract">
+    Set [`LEDGER_INSTRUMENTS`](/enterprise-wallet/app/configuration#tokens) and the four [`LEDGER_BATCH_WORKFLOW_*`](/enterprise-wallet/app/configuration#batch-transfers) variables.
+  </Step>
+  <Step title="Use PostgreSQL">
+    Set `DB_TYPE=psql`. With in-memory storage, a restart loses the queue.
+  </Step>
+  <Step title="Turn on completions">
+    Set `COMPLETIONS_SWITCH=true` in exactly one instance. Without it, the App never learns that a batch landed, and each sender stops after its first batch.
+  </Step>
+  <Step title="Turn on auto-batch">
+    Set `AUTO_BATCH_SWITCH=true`.
+  </Step>
+</Steps>
+
+## Queue an order
+
+```json POST /api/v1/transfer/order
+{
+  "orderId": "payout-000123",
+  "from": "treasury::1220...",
+  "to": "alice::1220...",
+  "instrumentId": "Amulet",
+  "transferAmount": 25.5,
+  "metadata": {}
+}
+```
+
+`orderId` is your own id. Here `transferAmount` is a number, not a string.
+
+The sender must be a single-key account of this wallet. Multisig accounts are not supported.
+
+## Follow an order
+
+```text
+GET /api/v1/transfer/order/{orderId}
+```
+
+An order is either queued, or part of a batch. In a batch, the answer has the `batchId` and the batch's status:
+
+| Batch status | Meaning |
+| --- | --- |
+| `Prepared` | Created, not sent yet |
+| `Submitted` | Sent to your participant |
+| `Accepted` | Your participant took it. Waiting for the ledger |
+| `Confirmed` | The ledger accepted it. The transfers are done |
+| `Failed` | It did not happen. The App tries again |
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Order queued" as Q
+    [*] --> Q
+    Q --> Prepared : grouped into a batch
+    Prepared --> Submitted
+    Submitted --> Accepted
+    Submitted --> Failed
+    Accepted --> Confirmed
+    Accepted --> Failed
+    Failed --> Submitted : try again
+    Failed --> Q : attempts used up
+    Confirmed --> [*]
+```
+
+## How failures are handled
+
+- **Retries.** The App sends a failed batch again, up to three times in total. Every attempt uses the same command id, so a retry never pays twice.
+- **Back to the queue.** When the attempts are used up and none of them can have landed, the orders return to the queue for a new batch.
+- **One batch per sender.** A sender gets its next batch when the current one is `Confirmed` or `Failed`. Different senders run in parallel.
+
+<Warning>
+  If your participant never answers a submission, the batch stays `Accepted`, and its sender gets no further batches. The App does not resolve this by itself. Alert on [`wallet_api_batches{status="accepted"}`](/enterprise-wallet/app/operations#metrics) when it stays above zero, and contact Cantor8.
+</Warning>
+
+## Tune it
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AUTO_BATCH_MAX_SIZE` | `200` | The most orders in one batch |
+| `AUTO_BATCH_INTERVAL` | `1m` | How long to wait between rounds that create batches |
+| `AUTO_BATCH_MONITOR_INTERVAL` | `10s` | How often to check batches in flight |
+| `AUTO_BATCH_RETRY_INTERVAL` | `2s` | How long to wait between rounds that retry failed batches |
+| `AUTO_BATCH_RECOVERY_INTERVAL` | `5s` | The pause between submissions while recovering |
+| `AUTO_BATCH_MAX_ATTEMPTS` | `3` | How often to submit a batch before its orders return to the queue |

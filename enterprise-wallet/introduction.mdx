@@ -1,46 +1,109 @@
 ---
-title: "Getting started"
-sidebarTitle: "Getting started"
-description: "High-level HTTP API for wallet operations on the Canton Network, designed for institutional workflows."
+title: "Enterprise Wallet"
+sidebarTitle: "Introduction"
+description: "Run a self-custodial Canton wallet in your own infrastructure: as a ready-made HTTP service, or as a Scala library inside your application."
 icon: "building-columns"
 ---
 
-Cantor8 Enterprise Wallet is a **Scala-based service** that provides a high-level HTTP API designed for wallet operations and secure communications with the Canton Ledger.
+Enterprise Wallet lets your organization hold and move Canton assets with keys that you control. It runs next to your own Canton participant and talks to it directly. No Cantor8 backend sits in between.
 
-It is built for institutions that need a hardened, OIDC-secured, high-throughput wallet service backing their treasury, settlement, or custody workflows — without owning the underlying ledger plumbing.
+It comes in two forms. Both use the same code to create parties, sign, and submit.
 
-## Overview
+<CardGroup cols={2}>
+  <Card title="Enterprise Wallet App" icon="server" href="/enterprise-wallet/app/get-started">
+    **Start here if you are not sure.** A Docker image with an HTTP API, a database, authentication, and background jobs. You configure it and call it from any language.
+  </Card>
 
-C8 Enterprise Wallet provides:
+  <Card title="Enterprise Wallet SDK" icon="cube" href="/enterprise-wallet/sdk/overview">
+    A Scala 3 library that you embed in your own service. You provide the storage, the API, and the approval logic.
+  </Card>
+</CardGroup>
 
-- Support for any token standard enabled on the C8 backend
-- Pre-approval for incoming token-standard transactions with 1-step transfer
-- Automated UTXO management
-- Auto-batching with in-memory or PostgreSQL storage
-- USDC Bridge support
-- Optional API authentication through Keycloak or Auth0
-- Self-custodial wallet operation
+## App or SDK
 
-## What you'll find here
+The App is a service built on the SDK. Choose the App unless you need something it does not offer.
+
+| | App | SDK |
+| --- | --- | --- |
+| What you get | A running HTTP service | A library |
+| Your code | Any language, over HTTP | Scala 3 on Java 21 |
+| Storage | PostgreSQL, included | You implement it on your database |
+| API authentication | Auth0, Keycloak, or any OIDC provider | Yours to add |
+| Background jobs | Included, switched by environment variables | You run the streams |
+| Accounts, transfers, batches, offers, preapprovals | Yes | Yes |
+| Transfer history, USDC bridge | Yes | Yes |
+| [Multisig](/multisig/introduction) parties | Yes | Yes |
+| Queued transfers that are batched for you | Yes, [auto-batch](/enterprise-wallet/app/auto-batch) | No |
+| Reward collection | Not yet | Yes |
+| Keys in one wallet, parties hosted by another | Not yet | Yes, [remote parties](/enterprise-wallet/sdk/remote-parties) |
+| Events pushed to your code | Not yet, poll the API | Yes, [events](/enterprise-wallet/sdk/events) |
+
+You can start with the App and move to the SDK later. Both derive the same keys from the same mnemonic.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  you["Your systems"]
+  subgraph infra["Your infrastructure"]
+    app["Enterprise Wallet App<br/>or your service with the SDK"]
+    db[("Your database<br/>encrypted keys, logs")]
+    node["Your Canton participant"]
+    app --- db
+    app -- "JSON Ledger API" --> node
+  end
+  reg["Token registries"]
+  sync[["Canton Network"]]
+  you -- "HTTP or code" --> app
+  app -- "HTTPS" --> reg
+  node --- sync
+```
+
+- **Keys** are derived from a mnemonic that you generate. They stay in your database and sign inside the wallet.
+- **Your participant** hosts your parties and submits their transactions. If you do not run one, see [C8 Validator as a Service](/validator-as-a-service/introduction).
+- **Token registries** are the services that token issuers run. The wallet asks them for what a transfer of their token needs.
+
+## What you can do with it
+
+- Create accounts. Each account is a Canton party.
+- Hold and transfer any [CIP-56](https://github.com/canton-foundation/cips/blob/main/cip-0056/cip-0056.md) token, such as Canton Coin, USDCx, or a [Token Factory](/token-factory/introduction) token.
+- Send many transfers in one transaction.
+- Accept incoming offers, or let an account receive a token without accepting each transfer.
+- Mint and withdraw USDCx through the USDC bridge.
+- Submit your own Daml commands.
+- Require several owners to approve a transaction, with [multisig parties](/multisig/introduction).
+
+## Get access
+
+The App image and the SDK packages are private. Contact [info@cantor8.tech](mailto:info@cantor8.tech) to get access:
+
+- **For the App:** send your Docker Hub username.
+- **For the SDK:** send your GitHub username.
+
+## Versions
+
+| Component | Version |
+| --- | --- |
+| Enterprise Wallet App | The latest release |
+| `enterprise-wallet-sdk` | 0.5.0, for Scala 3.7 on Java 21 |
+| Canton participant | 3.6 or later. Paging through the [transfer history](/enterprise-wallet/app/api-guide#transfer-history) needs 3.7 |
+
+## Next
 
 <CardGroup cols={2}>
   <Card title="Common use cases" icon="list-check" href="/enterprise-wallet/common-use-cases">
-    How partners apply C8 Enterprise Wallet and the value it delivers.
+    Treasury, payouts, custody, and settlement.
   </Card>
 
-  <Card title="Authentication" icon="shield-halved" href="/enterprise-wallet/authentication">
-    OIDC-compliant security layer with dual-layer caching.
+  <Card title="Deploy the App" icon="rocket" href="/enterprise-wallet/app/get-started">
+    From an empty folder to a first transfer.
   </Card>
 
-  <Card title="Auto-Batch" icon="layer-group" href="/enterprise-wallet/auto-batch">
-    Optional background engine that aggregates transfers for high throughput.
+  <Card title="Install the SDK" icon="download" href="/enterprise-wallet/sdk/installation">
+    Add the library and build a wallet.
   </Card>
 
-  <Card title="Configuration" icon="sliders" href="/enterprise-wallet/configuration">
-    Environment variables, IdP setup, and database tuning.
-  </Card>
-
-  <Card title="Docker compose deployment" icon="docker" href="enterprise-wallet/docker-compose-deployment">
-    Build and run the service in containers.
+  <Card title="Multisig" icon="signature" href="/multisig/introduction">
+    Parties that several owners control together.
   </Card>
 </CardGroup>

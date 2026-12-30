@@ -35,7 +35,7 @@ Everything from [Set up a single application](/multisig/guides/setup-single-app)
   </Step>
 
   <Step title="Share the event bus (replicas only)">
-    Several applications with their own keys each keep their own bus: an event about a party is published where the write happened, and each application subscribes to its own writes. Replicas of one application behind one URL must see each other's writes, so they back `WalletEventBus` with something shared. The [events page](/multisig/enterprise-wallet-sdk/events#external-tracking) shows the outbound and inbound halves.
+    Several applications with their own keys each keep their own bus: an event about a party is published where the write happened, and each application subscribes to its own writes. Replicas of one application behind one URL must see each other's writes, so they back `WalletEventBus` with something shared. The [Events](/enterprise-wallet/sdk/events#connect-a-message-broker) page shows how to connect a broker.
   </Step>
 
   <Step title="Run each stream once">

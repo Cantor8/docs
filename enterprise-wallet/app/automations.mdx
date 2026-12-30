@@ -1,0 +1,66 @@
+---
+title: "Automations"
+description: "The background jobs of the Enterprise Wallet App: what each one does, and when to turn it on."
+icon: "arrows-rotate"
+---
+
+The App runs background jobs that keep accounts in order. Each has its own switch.
+
+| Job | Switch | Default | Runs |
+| --- | --- | --- | --- |
+| [Return expired transfers](#return-expired-transfers) | `WITHDRAW_EXPIRED_SWITCH` | On | Every minute |
+| [Mint USDCx deposits](#mint-usdcx-deposits) | `USDC_BRIDGE_MINT_SWITCH` | On | Every minute |
+| [Renew preapprovals](#renew-preapprovals) | `PREAPPROVAL_RENEW_SWITCH` | On | Every hour |
+| [Maintain holdings](#maintain-holdings) | `HOLDINGS_MAINTAIN_SWITCH` | Off | Every minute |
+| [Follow completions](#follow-completions) | `COMPLETIONS_SWITCH` | Off | Always |
+| [Batch orders](/enterprise-wallet/app/auto-batch) | `AUTO_BATCH_SWITCH` | Off | Every minute |
+
+<Tip>
+  If you run several instances, turn each job on in one of them. `COMPLETIONS_SWITCH` **must** be on in exactly one.
+</Tip>
+
+## Return expired transfers
+
+A transfer that its receiver never accepts keeps your funds locked. This job withdraws the account's outgoing offers and allocations that expired more than 10 minutes ago, so the funds are free again.
+
+## Mint USDCx deposits
+
+For each account with a USDC bridge agreement, this job mints every deposit that waits for it. It runs only with the [bridge settings](/enterprise-wallet/app/configuration#usdc-bridge).
+
+## Renew preapprovals
+
+A Canton Coin preapproval lasts 90 days. This job renews each one that expires within 7 days and that the account provides itself. The account pays the fee, so keep some Canton Coin on it. If a preapproval has already expired, [request a new one](/enterprise-wallet/app/api-guide#preapprovals).
+
+## Maintain holdings
+
+On Canton, a balance is made of separate contracts, called holdings, like the notes in a wallet:
+
+- **Too many small holdings** make transfers large and slow.
+- **Too few** limit how many transfers can run at once, since each one takes its own holdings.
+
+This job merges small holdings and, if you ask for it, splits large ones. Set the policy per token, in the `holdings` field of [`LEDGER_INSTRUMENTS`](/enterprise-wallet/app/configuration#tokens):
+
+| Your account | Policy |
+| --- | --- |
+| Sends now and then | `{"mode":"normal"}`, the default. Merges once 10 holdings are free, and keeps 2 |
+| Sends many transfers at the same time | `{"mode":"buckets","slots":300,"minPiece":"10"}`. Keeps enough holdings for `slots` transfers at a time, each worth at least `minPiece` |
+
+<Warning>
+  Turn this on only when no other service merges or splits the same accounts' holdings.
+</Warning>
+
+## Follow completions
+
+This job reads from your participant how each command ended. It is what turns a command's status into `confirmed` or `failed`, and it frees the holdings that a finished command had reserved.
+
+Without it:
+
+- Commands stay `submitted`.
+- The holdings of each transfer stay reserved for 5 minutes, so the next transfers can fail for lack of free holdings.
+- Auto-batch stops after one batch per sender.
+
+Turn it on in **exactly one** instance. Your ledger user needs `CanReadAsAnyParty`.
+
+## Multisig accounts
+
+By default, the jobs skip multisig accounts. See [Automations for multisig accounts](/multisig/enterprise-wallet/app#automations) to include them.

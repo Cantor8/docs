@@ -29,7 +29,7 @@ For each keys-only wallet:
   </Step>
 
   <Step title="Serve the interconnect API">
-    Validate tokens against your identity provider's JWKS, and serve the endpoints and the events socket. The complete sample is on the [HTTP endpoints page](/multisig/enterprise-wallet-sdk/http-endpoints#serve-the-api).
+    Validate tokens against your identity provider's JWKS, and serve the endpoints and the events socket. The complete sample is on the [HTTP endpoints page](/enterprise-wallet/sdk/http-endpoints#serve-the-api).
 
     ```scala
     for
@@ -52,7 +52,7 @@ For each keys-only wallet:
 
 <Steps>
   <Step title="Build the interconnect">
-    Map the home's participant uid to its API and tokens, and choose a lookup. With one home, a static lookup is enough. With several homes, or when parties can move, use `AdminApiInterconnect` on this wallet's Admin API, or a lookup of your own. Give it a websocket client to receive events live rather than by polling. See [Remote parties](/multisig/enterprise-wallet-sdk/remote-parties#the-interconnect).
+    Map the home's participant uid to its API and tokens, and choose a lookup. With one home, a static lookup is enough. With several homes, or when parties can move, use `AdminApiInterconnect` on this wallet's Admin API, or a lookup of your own. Give it a websocket client to receive events live rather than by polling. See [Remote parties](/enterprise-wallet/sdk/remote-parties#connect-to-a-home).
   </Step>
 
   <Step title="Build the wallet with the interconnect and no multisig SDK">
@@ -94,7 +94,7 @@ For each keys-only wallet:
   </Step>
 
   <Step title="Transact">
-    `externalSubmit` with this wallet's owner as signer prepares at the home, signs here, and executes at the home. The other owner's wallet finds the pending transaction with `pendingTransactions` and adds its signature with `externalSignAndExecute`. See [Remote parties](/multisig/enterprise-wallet-sdk/remote-parties#transactions-of-a-remote-party).
+    `externalSubmit` with this wallet's owner as signer prepares at the home, signs here, and executes at the home. The other owner's wallet finds the pending transaction with `pendingTransactions` and adds its signature with `externalSignAndExecute`. See [Remote parties](/enterprise-wallet/sdk/remote-parties#transactions-of-a-remote-party).
   </Step>
 </Steps>
 

@@ -1,0 +1,239 @@
+---
+title: "Multisig through the App"
+sidebarTitle: "Use it through the App"
+description: "Create a multisig account with the Enterprise Wallet App, collect its owners' approvals, and send transactions over HTTP."
+icon: "server"
+---
+
+The [Enterprise Wallet App](/enterprise-wallet/introduction) can create multisig parties, collect approvals, and send transactions from them. You use the same HTTP API as for any other account. This page covers what is different for multisig.
+
+If you are new to multisig, read [Core concepts](/multisig/concepts) first. It explains owners, thresholds, and proposals.
+
+## Before you begin
+
+Add these to the App's [configuration](/enterprise-wallet/app/configuration):
+
+| Variable | Why |
+| --- | --- |
+| `LEDGER_ADMIN_API_URL` | Turns multisig on. The ledger user's token must be allowed to read and write the participant's topology |
+| `DB_TYPE=psql` | Keeps proposals and collected signatures across restarts |
+| `COMPLETIONS_SWITCH=true`, in one instance | Reports how transactions ended, and expires those that did not get enough signatures |
+| `LEDGER_TX_TIMEOUT` | How long owners have to sign a custom transaction. The default of 5 minutes is short for people. Set it to `24h`, for example |
+
+You also need the **owners**. Each owner is an existing single-key party. Its key can be:
+
+- **in this wallet**: any external account that you created with `POST /accounts`
+- **elsewhere**: a party of another organization, which signs with its own software
+
+## Who can approve
+
+<Warning>
+  Every client with a valid token can approve as **any** owner whose key is in this wallet.
+</Warning>
+
+If all owners' keys are in one App, the threshold protects you on the ledger, but not from that App's own clients. For a real separation, keep the owners' keys in different places. For example, put one owner in this wallet, and the other at a custodian. If all owners are here, your own backend must check who approves.
+
+## Create a multisig account
+
+<Steps>
+  <Step title="Propose it">
+    ```json POST /api/v1/multisig/parties
+    {
+      "hint": "treasury",
+      "owners": ["alice::1220...", "bob::1220...", "custodian::1220..."],
+      "signingThreshold": 2,
+      "governanceThreshold": 3,
+      "signWith": ["alice::1220...", "bob::1220..."]
+    }
+    ```
+
+    - `signingThreshold`: how many owners must sign a transaction.
+    - `governanceThreshold`: how many must approve a change of owners.
+    - `signWith`: the owners in this wallet who approve right away.
+
+    If you leave out a threshold, it is set to **all** owners. The answer is the proposal. Its `partyId` is the new account, and also the proposal's `id`.
+  </Step>
+
+  <Step title="Collect the other approvals">
+    Every owner must approve the creation. For an owner **in this wallet**:
+
+    ```json POST /api/v1/multisig/proposals/{proposalId}/approve
+    { "owner": "bob::1220..." }
+    ```
+
+    For an owner **elsewhere**, first get the hashes to sign:
+
+    ```text
+    GET /api/v1/multisig/proposals?owner=custodian::1220...
+    ```
+
+    Send the entry to the owner. They check the proposal, sign each hash in `toSign` with their key, and send back the signatures. Then you submit them:
+
+    ```json POST /api/v1/multisig/proposals/{proposalId}/signatures
+    {
+      "owner": "custodian::1220...",
+      "signatures": [{ "hashB64": "...", "signatureB64": "..." }]
+    }
+    ```
+  </Step>
+
+  <Step title="Check that it is active">
+    The last approval creates the account on the ledger. Read its state:
+
+    ```text
+    GET /api/v1/multisig/parties/{partyId}
+    ```
+
+    <Check>
+      Once the state is `Active`, the account can receive and send funds.
+    </Check>
+  </Step>
+</Steps>
+
+## Send a transfer
+
+Call `/transfer` as usual, and name the owners who approve in `signers`. Their keys must be in this wallet.
+
+```json POST /api/v1/transfer
+{
+  "from": "treasury::1220...",
+  "to": "supplier::1220...",
+  "instrumentId": "Amulet",
+  "transferAmount": "1250.00",
+  "metadata": {},
+  "commandId": "invoice-4711",
+  "signers": ["alice::1220..."]
+}
+```
+
+- **With enough signers**, the transfer goes to the ledger at once.
+- **With fewer**, it waits for the other owners. Its [command status](/enterprise-wallet/app/api-guide#command-status) is `awaiting_signatures`.
+
+`signers` must name at least one owner. The same field works on these calls:
+
+| Call | Effect |
+| --- | --- |
+| `/offers/{partyId}/{offerId}/accept` and `/reject` | Answers an incoming offer |
+| `/usdc_bridge/{partyId}/mint_available` and `/withdraw` | Uses the USDC bridge |
+| `/external/submit` and `/external/sign_and_execute` | Runs your own Daml commands |
+
+## Collect the other signatures
+
+<Steps>
+  <Step title="Find what is waiting">
+    ```text
+    GET /api/v1/multisig/transactions?owner=bob::1220...
+    ```
+
+    Each entry has the `transaction`, and the `appName` and `commandId` that it was prepared under.
+  </Step>
+
+  <Step title="Check it">
+    Compare it with what the owner expects to sign, before anyone signs.
+  </Step>
+
+  <Step title="Sign it">
+    For an owner **in this wallet**, copy the fields from the entry:
+
+    ```json POST /api/v1/external/sign_and_execute
+    {
+      "partyId": "treasury::1220...",
+      "appName": "my-treasury",
+      "commandId": "invoice-4711",
+      "preparedTxB64": "<transaction.preparedTransaction>",
+      "hashingSchemeVersion": "<transaction.hashingSchemeVersion>",
+      "hashB64": "<transaction.preparedTransactionHash>",
+      "signers": ["bob::1220..."]
+    }
+    ```
+
+    For an owner **elsewhere**, send them the entry. They sign the hash with their key. Then call `/external/execute` with the same fields, but replace `signers` with their signature:
+
+    ```json
+    {
+      "signerPartyId": "custodian::1220...",
+      "signatureB64": "<their signature>"
+    }
+    ```
+  </Step>
+</Steps>
+
+The signature that reaches the threshold sends the transaction to the ledger.
+
+Owners have until the transaction expires: 24 hours for a transfer, or its `executeBefore`. For custom commands, it is `LEDGER_TX_TIMEOUT`. An expired transaction never reaches the ledger, and its command status becomes `failed`.
+
+## Reject
+
+An owner can turn down a waiting transaction:
+
+```json POST /api/v1/multisig/parties/{partyId}/transactions/reject
+{ "hashB64": "...", "owner": "bob::1220...", "reason": "Wrong amount" }
+```
+
+Once the remaining owners cannot reach the threshold, the transaction is over. To reject a proposal instead, call `/multisig/proposals/{proposalId}/reject` with `owner` and `reason`.
+
+## Change owners
+
+Add or remove owners, or change the thresholds. The account keeps its party id and its funds.
+
+```json POST /api/v1/multisig/parties/{partyId}/owner-changes
+{
+  "add": ["dana::1220..."],
+  "remove": ["bob::1220..."],
+  "signingThreshold": 2,
+  "governanceThreshold": 3,
+  "signWith": ["alice::1220..."]
+}
+```
+
+Give both thresholds, also when they stay the same. The change needs approval from the governance threshold of the current owners, and from every added owner. Collect the approvals as [for the creation](#create-a-multisig-account).
+
+The id of an owner change contains a `#`. Write it as `%23` in a URL.
+
+## Add an existing multisig party
+
+If a multisig party was created with other software, and your participant hosts it, add it with an empty call:
+
+```text
+PUT /api/v1/multisig/parties/{partyId}
+```
+
+To find such parties by owner, turn on `MULTISIG_OWNERSHIP_SWITCH` in exactly one instance. Then `GET /multisig/parties?owner=...` lists them too.
+
+## Automations
+
+By default, the App's [automations](/enterprise-wallet/app/automations) skip multisig accounts. With `MULTISIG_SIGNING_SWITCH=true`, they also return expired transfers, mint USDCx deposits, and maintain holdings for multisig accounts.
+
+They sign with **every** owner key in this wallet, without asking. If that does not reach the threshold, the transaction waits for the other owners for up to a day. If this wallet holds no owner's key, the transaction is recorded without a signature, for the owners to sign.
+
+This also needs `COMPLETIONS_SWITCH=true` in one instance.
+
+## What does not work for multisig accounts
+
+- [Auto-batch](/enterprise-wallet/app/auto-batch) and `/transfer/batch`.
+- [Preapprovals](/enterprise-wallet/app/api-guide#preapprovals). The account accepts each offer with its owners' signatures.
+- Owners' keys in another App that connects to this one. An owner elsewhere signs as described above. To connect wallets directly, use the [SDK](/enterprise-wallet/sdk/remote-parties).
+
+See also the general [Limitations](/multisig/limitations).
+
+## Routes
+
+All routes are under `/api/v1`. The App's Swagger UI, at `/docs`, has every field.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/multisig/parties` | Propose a party |
+| `GET` | `/multisig/parties?owner=…` | List an owner's parties |
+| `GET` | `/multisig/parties/{partyId}` | Read a party |
+| `PUT` | `/multisig/parties/{partyId}` | Add an existing party |
+| `POST` | `/multisig/parties/{partyId}/owner-changes` | Propose a change of owners |
+| `GET` | `/multisig/parties/{partyId}/proposals` | List a party's proposals |
+| `POST` | `/multisig/parties/{partyId}/transactions/reject` | Reject a transaction |
+| `GET` | `/multisig/proposals?owner=…` | List open proposals of an owner |
+| `GET` | `/multisig/proposals/{proposalId}` | Read a proposal |
+| `POST` | `/multisig/proposals/{proposalId}/approve` | Approve as an owner in this wallet |
+| `POST` | `/multisig/proposals/{proposalId}/signatures` | Submit signatures made elsewhere |
+| `POST` | `/multisig/proposals/{proposalId}/reject` | Reject a proposal |
+| `POST` | `/multisig/proposals/{proposalId}/publish` | Submit a complete proposal again after a failure |
+| `GET` | `/multisig/transactions?owner=…` | List what an owner has to sign |
+| `GET` | `/multisig/transactions/by-party?party=…&filter=Pending` | List a party's transactions. `filter` is `Pending` or `All` |

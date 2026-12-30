@@ -35,6 +35,14 @@ The venue adds the instrument to their config with the four values you sent: the
 
 Transfers and allocations use the Registry URL. The Registry returns the choice context. Their participant submits it.
 
+If the venue prepares transactions for external signing, it must ask for hashing scheme v3. [Operations](/token-factory/operations#transfers) has the setting.
+
+</Step>
+
+<Step title="If the venue settles trades">
+
+The venue sends you the party that will execute its settlements. You add that party as a [freeze reader](/token-factory/compliance#freeze-readers). Until you do, the ledger refuses its settlements.
+
 </Step>
 
 <Step title="Optional: one-step incoming transfers">
@@ -45,3 +53,10 @@ Without it, an incoming transfer stays a two-step accept: the sender offers, and
 
 </Step>
 </Steps>
+
+## When something changes
+
+| Change | Tell each venue to |
+| --- | --- |
+| A new suite release | Upload and vet the new DAR. You can [check who has it](/token-factory/operations#check-who-has-vetted-a-release) |
+| You raise the decimals | Refresh the decimals in its config |

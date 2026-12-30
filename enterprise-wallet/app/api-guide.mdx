@@ -1,0 +1,263 @@
+---
+title: "Use the API"
+description: "Accounts, transfers, offers, preapprovals, history, the USDC bridge, and custom Daml commands through the Enterprise Wallet App."
+icon: "code"
+---
+
+Every route is under `/api/v1` and takes and returns JSON. Your running App serves the complete reference: Swagger UI at `/docs`, and the OpenAPI document at `/docs/openapi.yaml`.
+
+The examples leave out the token. With [authentication](/enterprise-wallet/app/authentication) on, add `Authorization: Bearer <token>` to every call.
+
+## Accounts
+
+An account is a Canton party that this wallet operates.
+
+| Call | What it does |
+| --- | --- |
+| `POST /accounts` | Create an account |
+| `GET /accounts` | List the wallet's accounts |
+| `GET /accounts/{partyId}` | Read one account |
+| `GET /accounts/{partyId}/balance` | Read its balances |
+
+```json POST /api/v1/accounts
+{
+  "desiredAccountName": "treasury",
+  "validatorId": 0,
+  "preApproveAmuletTransfers": false
+}
+```
+
+- The answer is the party id.
+- `validatorId` is a number in the key derivation path, not the name of a validator. Use `0`.
+- `preApproveAmuletTransfers` must be `false`. To receive transfers without accepting each one, [add a preapproval](#preapprovals) once the account has funds.
+- Set `"internal": true` for a party whose key your participant holds instead of the wallet.
+- The same name and `validatorId` return the same account again.
+
+The balance lists each configured token that the account holds, by instrument id:
+
+```json GET /api/v1/accounts/{partyId}/balance
+{
+  "holdings": {
+    "Amulet": {
+      "balance": "125.5",
+      "lockedBalance": "10",
+      "instrumentAdminId": "DSO::1220..."
+    }
+  }
+}
+```
+
+Tokens that are not in [`LEDGER_INSTRUMENTS`](/enterprise-wallet/app/configuration#tokens) are not shown. This protects you from look-alike tokens that anyone can send.
+
+## Transfers
+
+There are three ways to send. Choose by how many transfers you have.
+
+| Call | Use it for |
+| --- | --- |
+| `POST /transfer` | One transfer, sent now |
+| `POST /transfer/batch` | Several transfers from one account, sent now in one transaction |
+| `POST /transfer/order` | Many transfers over time. The App queues and groups them. See [Auto-batch](/enterprise-wallet/app/auto-batch) |
+
+### One transfer
+
+```json POST /api/v1/transfer
+{
+  "from": "treasury::1220...",
+  "to": "supplier::1220...",
+  "instrumentId": "Amulet",
+  "transferAmount": "1250.00",
+  "reason": "Invoice 4711",
+  "metadata": {},
+  "commandId": "invoice-4711"
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `transferAmount` | A decimal string, with at most 10 decimals |
+| `metadata` | Required. Send `{}` when you have none |
+| `reason` | Optional text that the receiver sees |
+| `commandId` | Optional but recommended. It makes the call safe to repeat |
+| `executeBefore` | Optional ISO 8601 time. The transfer fails if the ledger has not taken it by then. Default: 24 hours |
+| `signers` | Only for a [multisig account](/multisig/enterprise-wallet/app#send-a-transfer) |
+
+The answer is the command id.
+
+### Several transfers in one transaction
+
+```json POST /api/v1/transfer/batch
+{
+  "from": "treasury::1220...",
+  "commandId": "payroll-2026-12",
+  "transfers": [
+    { "receiverPartyId": "alice::1220...", "instrumentId": "Amulet", "amount": "100" },
+    { "receiverPartyId": "bob::1220...", "instrumentId": "Amulet", "amount": "250" }
+  ]
+}
+```
+
+All transfers of the batch succeed or fail together. The route needs the [batch contract settings](/enterprise-wallet/app/configuration#batch-transfers). It does not take multisig accounts.
+
+## Command status
+
+A successful answer to a write means that your participant took the command, not that the ledger accepted it. Poll the command to learn how it ended:
+
+```text
+GET /api/v1/command/{partyId}/{commandId}
+```
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `submitted` | Sent, no result yet | Poll again |
+| `awaiting_signatures` | A multisig transaction that needs more owners | Collect the [other signatures](/multisig/enterprise-wallet/app#collect-the-other-signatures) |
+| `pending` | The send failed, and may or may not have reached the participant | Poll again, or repeat the call with the same command id |
+| `confirmed` | The ledger accepted it. `updateId` names the transaction | Done |
+| `failed` | It did not happen | Fix the cause and send again |
+| `unknown` | No result arrived before its deadline. It may have happened | Check the balance or the history before you send under a new id |
+
+The App learns the final status from the ledger's completions. Turn on [`COMPLETIONS_SWITCH`](/enterprise-wallet/app/configuration#completions) in one instance, or commands stay `submitted`.
+
+<Tip>
+  A `confirmed` transfer can still wait for its receiver. Without a preapproval, the receiver gets an offer and must accept it.
+</Tip>
+
+## Offers
+
+A transfer to an account without a preapproval arrives as an offer. The account accepts or rejects it.
+
+| Call | What it does |
+| --- | --- |
+| `GET /offers/{partyId}` | List the offers that the account can answer |
+| `POST /offers/{partyId}/{offerId}/accept` | Accept one |
+| `POST /offers/{partyId}/{offerId}/reject` | Reject one |
+
+Each offer has `offerId`, `senderPartyId`, `instrumentId`, and `amount`. The answer to accept or reject has a `commandId` to poll.
+
+## Preapprovals
+
+A preapproval lets an account receive a token without accepting each transfer.
+
+```json POST /api/v1/accounts/{partyId}/preapprovals
+{ "instrumentIds": ["Amulet"] }
+```
+
+Leave out `instrumentIds` to ask for every token that has a preapproval configured. Each token answers on its own: `active`, `submitted`, or `failed` with an `error`. Read the same path with `GET` until the status is `active`.
+
+- **Canton Coin:** the account pays a fee from its own balance, so fund it first. The preapproval lasts 90 days, and the App [renews it](/enterprise-wallet/app/automations).
+- **Other tokens:** the preapproval does not expire.
+
+<Warning>
+  Do not send the request again while the first one is `submitted`. The account could end up with two preapprovals.
+</Warning>
+
+## Transfer history
+
+```text
+GET /api/v1/history/{partyId}?limit=100&order=desc
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `limit` | How many transfers to return. Default 100 |
+| `order` | `desc`, newest first (the default), or `asc` |
+| `direction` | `IN`, `OUT`, or `SELF`. Without it, both `IN` and `OUT` |
+| `startDate` | An ISO 8601 time to continue from |
+
+Each event is one transfer, with its counterparty, amount, status, and update id.
+
+**To read the next page**, pass `startDate`:
+
+- If the answer has `nextStartDate`, use it. This holds even when the page has few events or none.
+- Otherwise, use the `timestamp` of the last event. A page with fewer than `limit` events is the last one.
+
+If you use auto-batch, keep `limit` at least half of your largest batch. Otherwise a page can skip transfers that share the same time.
+
+<Note>
+  By default, the App reads history from your participant. `startDate` then needs Canton 3.7 or later. See [Transfer history settings](/enterprise-wallet/app/configuration#transfer-history).
+</Note>
+
+## USDC bridge
+
+With the [bridge settings](/enterprise-wallet/app/configuration#usdc-bridge), an account can move USDC between Ethereum and Canton, where it is called USDCx.
+
+| Call | What it does |
+| --- | --- |
+| `POST /usdc_bridge/{partyId}/mint_available` | Mint USDCx for every deposit that waits for the account |
+| `POST /usdc_bridge/{partyId}/withdraw` | Burn USDCx and pay out to an Ethereum address |
+
+```json POST /api/v1/usdc_bridge/{partyId}/withdraw
+{
+  "amount": "500.00",
+  "destinationRecipient": "0x1234567890abcdef1234567890abcdef12345678",
+  "reference": "Cash-out December",
+  "requestId": "3f0c6c1e-8f5e-4a53-9f6e-0c8f2a7d1b11",
+  "commandId": "bridge-out-2026-12"
+}
+```
+
+The account needs a bridge agreement on the ledger first. The App does not request one.
+
+A background job also mints deposits every minute, so you rarely need the first call.
+
+## Custom Daml commands
+
+Use the `/external` routes to run your own Daml commands as an account.
+
+| Call | What it does |
+| --- | --- |
+| `POST /external/submit` | Prepare, sign, and execute in one call |
+| `POST /external/prepare` | Prepare only, and return the transaction and its hash |
+| `POST /external/sign_and_execute` | Sign a prepared transaction with a key in the wallet, then execute it |
+| `POST /external/execute` | Execute a prepared transaction with a signature made elsewhere |
+
+```json POST /api/v1/external/submit
+{
+  "partyId": "treasury::1220...",
+  "appName": "my-app",
+  "commandId": "accept-agreement-17",
+  "commands": [
+    {
+      "ExerciseCommand": {
+        "templateId": "#my-package:My.Module:Agreement",
+        "contractId": "00abcd...",
+        "choice": "Accept",
+        "choiceArgument": {}
+      }
+    }
+  ],
+  "disclosedContracts": []
+}
+```
+
+`commands` and `disclosedContracts` use the format of the participant's JSON Ledger API.
+
+A prepared transaction expires after 5 minutes by default. For owners who need longer, raise [`LEDGER_TX_TIMEOUT`](/enterprise-wallet/app/configuration#participant).
+
+## Multisig accounts
+
+The App can create multisig accounts and collect their owners' approvals through the `/multisig` routes. A multisig account uses the same transfer routes, with a `signers` field that names the owners who approve. See [Multisig through the App](/multisig/enterprise-wallet/app).
+
+## Errors
+
+Errors come back as JSON with the reason and the time:
+
+```json
+{ "error": "unknown instrument Foo", "timestamp": "2026-12-30T10:15:00Z" }
+```
+
+| Code | Meaning |
+| --- | --- |
+| 400 | The request is not valid |
+| 401, 403 | The token is missing, not valid, or not allowed |
+| 404 | The account, command, or offer is not in this wallet |
+| 409 | The command id is in use by a command that is in flight or done |
+| 422 | The wallet or the ledger refused the request, for example for insufficient funds |
+| 500 | An internal error, or a feature that is not configured |
+
+## Safe retries
+
+- Give each payment its own `commandId`, and store it before you call.
+- After a timeout or a 500, repeat the call with the **same** `commandId`.
+- Use a new `commandId` only after the status is `failed`, or after you checked that an `unknown` command did not happen.
+- Do not start a `commandId` with `auto-batch-`. The App keeps that prefix for itself.

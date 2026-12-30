@@ -1,0 +1,79 @@
+---
+title: "Keys and parties"
+description: "Derive keys from a mnemonic, create or adopt parties, and read their contracts."
+icon: "users"
+---
+
+A **party** is an identity on Canton. It owns tokens and signs transactions. The wallet operates three kinds:
+
+| Kind | Who holds the key | Use it when |
+| --- | --- | --- |
+| **External** | The wallet | You want self-custody. This is the usual choice |
+| **Internal** | The participant | You trust the participant to act for the party |
+| **[Multisig](/multisig/introduction)** | Several owners, each with a key | More than one person or organization must approve |
+
+## Create an external party
+
+Derive a key, then create the party with it:
+
+```scala
+def createTreasury(wallet: EnterpriseWallet, mnemonic: String): IO[PartyRecord] =
+  for
+    key   <- wallet.deriveKey(mnemonic, passphrase = "", CantonPath(validatorIndex = 0, accountIndex = 0))
+    party <- wallet.createExternalParty("treasury", key)
+  yield party // party.partyId is "treasury::1220..."
+```
+
+The wallet stores the key and signs the party's transactions with it from then on.
+
+**Use a new `accountIndex` for each party.** The same mnemonic, passphrase, and path always give the same key, on the path `m/501'/800245900'/<validatorIndex>'/<accountIndex>'/0'`. Keep track of the indexes you have used.
+
+`createExternalParty` also takes `coHosts` and `threshold`, to host the party on several participants. Each further participant's operator has to accept.
+
+## Create an internal party
+
+```scala
+def createOperations(wallet: EnterpriseWallet, ledgerUser: String): IO[PartyRecord] =
+  wallet.createInternalParty("operations", userId = Some(ledgerUser))
+```
+
+The participant holds the key. `userId` is the ledger user that may act as the party.
+
+## Wait until a party is ready
+
+A new party is `Pending` until the participant hosts it. This usually takes seconds.
+
+| Status | Meaning |
+| --- | --- |
+| `Pending` | Not ready yet |
+| `Hosted` | Ready to use |
+| `Failed(reason)` | It will not become ready |
+
+`partyStatus(partyId)` reads the status now. The `trackParties` stream keeps every party's status up to date.
+
+Creating a party is safe to repeat. The same hint and key give the same party.
+
+## Add a party that already exists
+
+| Call | For |
+| --- | --- |
+| `addInternalParty(partyId, hint)` | An internal party on this participant. Your ledger user needs `CanActAs` on it |
+| `addMultisigParty(partyId)` | A [multisig party](/multisig/enterprise-wallet/parties#adopt-a-party-created-elsewhere) |
+| `addRemoteParty(partyId)` | A party that [another wallet](/enterprise-wallet/sdk/remote-parties) operates |
+
+## Read a party
+
+- `listParties` lists all parties of the wallet.
+- `party(partyId)` returns one, from the store.
+- `activeContracts(partyId, filters)` reads its contracts from the ledger:
+
+```scala
+def agreements(wallet: EnterpriseWallet, partyId: PartyId): IO[ActiveContracts] =
+  wallet.activeContracts(partyId, List(ContractFilter.Template("#my-package:My.Module:Agreement")))
+```
+
+Use `ContractFilter.Interface(id)` to read by interface.
+
+## Multisig parties
+
+A multisig party needs its owners' approval to exist, so you propose it instead of creating it. See [Multisig parties with the SDK](/multisig/enterprise-wallet/parties).

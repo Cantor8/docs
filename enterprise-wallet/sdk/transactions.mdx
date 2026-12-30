@@ -1,0 +1,127 @@
+---
+title: "Transactions"
+description: "Submit Daml commands as a party, learn how they ended, and retry them safely."
+icon: "right-left"
+---
+
+This page covers your own Daml commands. For token transfers, use [`TokenStandard`](/enterprise-wallet/sdk/tokens), which builds the commands for you. Completions and retries work the same way for both.
+
+## Submit a command
+
+`externalSubmit` prepares the transaction on the participant, checks it, signs it, and sends it:
+
+```scala
+def acceptAgreement(wallet: EnterpriseWallet, partyId: PartyId, contractId: String): IO[SubmissionResult] =
+  val accept = json"""{
+    "ExerciseCommand": {
+      "templateId": "#my-package:My.Module:Agreement",
+      "contractId": $contractId,
+      "choice": "Accept",
+      "choiceArgument": {}
+    }
+  }"""
+  wallet.externalSubmit(
+    partyId,
+    appName            = "agreements",
+    commandId          = s"accept-$contractId",
+    commands           = List(accept),
+    disclosedContracts = Nil,
+  )
+```
+
+`commands` and `disclosedContracts` use the format of the participant's JSON Ledger API. For an internal party, call `internalSubmit` instead.
+
+### Do the steps yourself
+
+Split the call when something has to happen between preparing and signing, such as an approval:
+
+| Call | What it does |
+| --- | --- |
+| `externalPrepare` | Prepares the transaction, checks it, and returns it with its hash |
+| `externalSignAndExecute` | Signs a prepared transaction with a key in the wallet, then sends it |
+| `externalExecute` | Sends a prepared transaction with signatures made elsewhere |
+| `signTransaction` | Signs only, for a transaction that is sent elsewhere |
+
+### What the wallet checks
+
+Before it signs, the wallet recomputes the transaction's hash. It confirms that the transaction acts only as your party, under your command id, and starts with the templates, choices, and contracts that you asked for. Otherwise it raises `WalletError.UnexpectedTransaction`.
+
+It does not compare the choice arguments of your own commands. `TokenStandard` compares them for token calls.
+
+## Read the result
+
+A submit returns a `SubmissionResult`. Its status tells you what happened to the call:
+
+| Status | Meaning |
+| --- | --- |
+| `Submitted`, `SubmittedInternal` | The participant took the command |
+| `Submitting` | An earlier batch call with this id started, and its outcome is not known |
+| `AwaitingSignatures(signed, threshold)` | A multisig transaction needs more owners. Nothing was sent |
+| `Rejected`, `RejectedInternal` | The participant refused it. Nothing happened |
+| `Failed`, `FailedInternal` | The call failed. It **may** have reached the participant |
+
+## Learn how a command ended
+
+A command that was submitted can still fail on the ledger. The participant reports the end of each command as a **completion**, which `trackCompletions` saves:
+
+| Completion | Meaning |
+| --- | --- |
+| `Succeeded(updateId)` | The ledger accepted it |
+| `Failed(code, message)` | The ledger rejected it |
+| `Expired` | A multisig transaction did not get enough signatures in time |
+| `Rejected(owner, reason)` | The owners of a multisig party turned it down |
+| `Unknown` | No completion came. It may have happened |
+
+Read completions with `completionsOf(parties)`, or react to each one with the [`Completed` event](/enterprise-wallet/sdk/events).
+
+## Retry safely
+
+After a timeout, a crash, or a `Failed` status, use the **same command id**.
+
+- **Token calls** check this for you. Call again with the same id. If the earlier attempt may have landed, you get its result, and nothing is sent.
+- **For your own commands**, ask first. `mayHaveLanded` returns the earlier attempt, or `None` when you can send again:
+
+```scala
+def submitOnce(
+  wallet: EnterpriseWallet,
+  partyId: PartyId,
+  commandId: CommandId,
+  commands: List[Json],
+): IO[SubmissionResult] =
+  wallet.mayHaveLanded(partyId, commandId).flatMap {
+    case Some(earlier) => IO.pure(earlier)
+    case None          => wallet.externalSubmit(partyId, "my-app", commandId, commands, Nil)
+  }
+```
+
+## Set a time limit
+
+`maxRecordTime` is the latest time at which the ledger may accept a transaction. After it, the transaction can no longer happen, so you can safely prepare it again.
+
+Set it per call, or let the wallet's `txTimeout` set it. Without either, a transaction whose answer was lost can never be settled.
+
+## Run the streams
+
+The SDK starts nothing by itself. Run these streams for as long as your application runs, each one **once per store**:
+
+| Stream | What it does |
+| --- | --- |
+| `trackParties` | Moves pending parties to hosted |
+| `trackCompletions` | Saves how each command ended. The ledger user needs `CanReadAsAnyParty` |
+| `settleExpired(batchSize, delay)` | Settles commands whose completion will never come |
+| `TokenStandard.react()` | Frees the holdings that a finished command had reserved |
+| `trackOwnership()` | Only with [multisig](/multisig/enterprise-wallet/sdk-setup) |
+| `trackRemoteEvents()` | Only with [remote parties](/enterprise-wallet/sdk/remote-parties) |
+
+A stream never ends by itself, but it **fails** when its connection drops or its token expires. Call it again to continue where it stopped:
+
+```scala
+def keepRunning(stream: Stream[IO, Any]): IO[Nothing] =
+  (stream.compile.drain.handleErrorWith(e => IO.println(s"stream failed: $e")) >> IO.sleep(5.seconds)).foreverM
+```
+
+If your completions come from another feed, such as Kafka, pass each one to `saveCompletion` and do not run `trackCompletions`.
+
+## Multisig transactions
+
+A multisig party uses the same calls, with `signers` naming the owners who approve. See [Multisig transactions with the SDK](/multisig/enterprise-wallet/transactions).

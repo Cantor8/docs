@@ -1,0 +1,179 @@
+---
+title: "Installation"
+description: "Add the Enterprise Wallet SDK to an sbt build and create a wallet on your Canton participant."
+icon: "download"
+---
+
+## Requirements
+
+- **Scala 3.7 and Java 21.**
+- **A Canton participant**, version 3.6 or later, with its JSON Ledger API reachable from your application.
+- **A ledger user** on that participant. It needs `ParticipantAdmin` or `IdentityProviderAdmin` to create parties, `CanExecuteAs` on the wallet's external parties, and `CanReadAsAnyParty` for the completions stream.
+- **A GitHub token** with `read:packages`. The library is published to private GitHub Packages. Ask [info@cantor8.tech](mailto:info@cantor8.tech) for access.
+
+## Add the dependencies
+
+```scala build.sbt
+resolvers ++= Seq(
+  "enterprise-wallet-sdk" at "https://maven.pkg.github.com/cantor8/enterprise-wallet-sdk",
+  "multisig-sdk" at "https://maven.pkg.github.com/cantor8/multisig-sdk",
+  "scala-commons" at "https://maven.pkg.github.com/cantor8/scala-commons",
+)
+
+credentials += Credentials(
+  "GitHub Package Registry", "maven.pkg.github.com", "token", sys.env("GITHUB_TOKEN"),
+)
+
+libraryDependencies ++= Seq(
+  "tech.cantor8" %% "enterprise-wallet-sdk"  % "0.5.0",
+  "org.http4s"   %% "http4s-ember-client"    % "0.23.36",
+  "org.http4s"   %% "http4s-jdk-http-client" % "0.10.0",
+  "io.circe"     %% "circe-literal"          % "0.14.16", // for json"""...""" commands
+)
+```
+
+All three resolvers are needed, since the SDK depends on libraries in the other two repositories. The `http4s` dependencies are the HTTP and websocket clients that the example below uses. `circe-literal` lets you write ledger commands as JSON in your code.
+
+## Create a wallet
+
+This is a complete program. It connects to a participant, creates a wallet, and runs the streams that the wallet needs.
+
+```scala WalletService.scala
+import java.time.Duration
+
+import scala.concurrent.duration.*
+
+import cantor8.commons.canton.ledger.LedgerWsEndpointsImpl
+import cantor8.enterprisewallet.*
+import cantor8.enterprisewallet.store.InMemoryWalletStore
+import cats.effect.{ IO, IOApp }
+import cats.syntax.all.*
+import org.http4s.ember.client.EmberClientBuilder
+import org.http4s.implicits.*
+import org.http4s.jdkhttpclient.JdkWSClient
+import splice.ledger.apis.DefaultApiEndpointsImpl
+import splice.ledger.models.*
+
+object WalletService extends IOApp.Simple:
+
+  val ledgerUri      = uri"https://participant.example.com/json"
+  val synchronizerId = "<synchronizer id>"
+  val amulet         = InstrumentId(admin = "<DSO party id>", id = "Amulet")
+
+  // Your application issues this token and renews it.
+  val ledgerToken: IO[_Authorization.Bearer] = IO.pure(_Authorization.Bearer("<ledger token>"))
+
+  def run: IO[Unit] =
+    val clients = for
+      http <- EmberClientBuilder.default[IO].build
+      ws   <- JdkWSClient.simple[IO]
+    yield (http, ws)
+
+    clients.use { (http, ws) =>
+      for
+        store  <- InMemoryWalletStore.create // for local runs only
+        events <- WalletEventBus.inMemory(maxQueued = 1000)
+        wallet  = EnterpriseWallet(
+          ledger      = DefaultApiEndpointsImpl[IO](ledgerUri, httpClient = http),
+          ledgerWs    = LedgerWsEndpointsImpl(ledgerUri, Nil, ws),
+          ledgerToken = ledgerToken,
+          store       = store,
+          events      = events,
+          synchronizerId = synchronizerId,
+          migrationId    = 0L,
+          txTimeout      = Some(Duration.ofMinutes(5)),
+        )
+        tokens  = TokenStandard(
+          wallet, store, http,
+          registries = Map(amulet -> uri"https://scan.example.com/api/scan"),
+        )
+        // Your API goes here. The streams run beside it.
+        _      <- List(
+          wallet.trackParties.compile.drain,
+          wallet.trackCompletions.compile.drain,
+          wallet.settleExpired(batchSize = 50, delay = 30.seconds).compile.drain,
+          tokens.react().compile.drain,
+        ).parSequence_
+      yield ()
+    }
+```
+
+<Warning>
+  `InMemoryWalletStore` loses all keys and parties on restart. For anything beyond a local run, [implement `WalletStore`](/enterprise-wallet/sdk/storage) on your database.
+</Warning>
+
+<Accordion title="Imports for the other examples in these pages" icon="file-import">
+
+The other pages show single functions without their imports. These imports cover all of them:
+
+```scala
+import java.time.{ Duration, Instant }
+import java.time.temporal.ChronoUnit
+
+import scala.concurrent.duration.*
+
+import cantor8.commons.canton.admin.CantonAdmin
+import cantor8.commons.canton.ledger.LedgerWsEndpoints
+import cantor8.commons.http.auth.*
+import cantor8.commons.jwt.*
+import cantor8.commons.keys.CantonPath
+import cantor8.enterprisewallet.*
+import cantor8.enterprisewallet.http.*
+import cantor8.enterprisewallet.store.*
+import cantor8.multisig.MultisigSdk
+import cantor8.multisig.model.*
+import cantor8.multisig.store.*
+import cats.effect.*
+import cats.syntax.all.*
+import com.comcast.ip4s.*
+import fs2.Stream
+import io.circe.Json
+import io.circe.literal.*
+import io.circe.parser.decode
+import io.circe.syntax.*
+import org.http4s.client.Client
+import org.http4s.client.websocket.WSClientHighLevel
+import org.http4s.ember.server.EmberServerBuilder
+import org.http4s.implicits.*
+import splice.ledger.apis.DefaultApiEndpoints
+import splice.ledger.models.*
+import sttp.tapir.server.http4s.Http4sServerInterpreter
+```
+
+</Accordion>
+
+## Settings
+
+**`EnterpriseWallet`**
+
+| Argument | Meaning |
+| --- | --- |
+| `ledger`, `ledgerWs`, `ledgerToken` | The participant's JSON Ledger API over HTTP and websocket, and a token for it. The token is an `IO`, so you can renew it |
+| `store` | Your `WalletStore` |
+| `events` | The bus that the wallet publishes [events](/enterprise-wallet/sdk/events) on |
+| `synchronizerId`, `migrationId` | The network that the wallet works on |
+| `txTimeout` | How long a prepared transaction can be executed when a call sets no limit. Set it, so that a lost transaction can be settled |
+| `multisig` | Optional. Enables multisig parties. See [Set up multisig](/multisig/enterprise-wallet/sdk-setup) |
+| `interconnect` | Optional. Enables [remote parties](/enterprise-wallet/sdk/remote-parties) |
+
+**`TokenStandard`**
+
+| Argument | Meaning |
+| --- | --- |
+| `registries` | The registry's base URL for each token, path included. For Canton Coin, this is Scan |
+| `usdcBridge` | Optional. The [USDC bridge](/enterprise-wallet/sdk/tokens#usdc-bridge) |
+| `batchTransferWorkflow` | Optional. The contract that [batches](/enterprise-wallet/sdk/tokens#send-a-batch) run through |
+| `ledgerTimeTolerance` | The synchronizer's `ledgerTimeRecordTimeTolerance`. Default: 1 minute |
+| `historyReadLimit` | The most ledger updates that one page of [history](/enterprise-wallet/sdk/tokens#transfer-history) reads. Default: 5000 |
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Keys and parties" icon="users" href="/enterprise-wallet/sdk/parties">
+    Create the first party.
+  </Card>
+
+  <Card title="Storage" icon="database" href="/enterprise-wallet/sdk/storage">
+    What your database has to guarantee.
+  </Card>
+</CardGroup>

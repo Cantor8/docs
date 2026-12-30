@@ -1,0 +1,213 @@
+---
+title: "API reference"
+description: "The calls, results, and errors of the Enterprise Wallet SDK, version 0.5.0."
+icon: "code"
+---
+
+Types are from `cantor8.enterprisewallet`. `PartyId` and `CommandId` are strings. For every detail, read the Scaladoc in the library's sources. Multisig calls have [their own reference](/multisig/enterprise-wallet/api-reference).
+
+## Create a wallet
+
+```scala
+EnterpriseWallet(
+  ledger: DefaultApiEndpoints[IO], ledgerWs: LedgerWsEndpoints, ledgerToken: IO[_Authorization.Bearer],
+  store: WalletStore, events: WalletEventBus, synchronizerId: String, migrationId: Long,
+  txTimeout: Option[Duration] = None,
+  multisig: Option[MultisigSdk] = None,
+  interconnect: Option[Interconnect] = None,
+)
+
+TokenStandard(
+  wallet: EnterpriseWallet, store: WalletStore, registry: Client[IO], registries: Map[InstrumentId, Uri],
+  usdcBridge: Option[UsdcBridge] = None,
+  batchTransferWorkflow: Option[BatchTransferWorkflow] = None,
+  ledgerTimeTolerance: FiniteDuration = 1.minute,
+  historyReadLimit: Int = 5000,
+)
+```
+
+[Installation](/enterprise-wallet/sdk/installation#settings) explains each argument.
+
+## EnterpriseWallet
+
+### Keys and parties
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `deriveKey(mnemonic, passphrase, path)` | `SigningKey` | Derive a key |
+| `createExternalParty(hint, key, coHosts = Set.empty, threshold = 1)` | `PartyRecord` | Create a party that the wallet signs for |
+| `createInternalParty(hint, userId)` | `PartyRecord` | Create a party that the participant signs for |
+| `addInternalParty(partyId, hint)` | `PartyRecord` | Add an internal party that exists |
+| `addRemoteParty(partyId)` | `PartyRecord` | Add a party that another wallet operates |
+| `partyStatus(partyId)` | `PartyRecord` | Read the status now |
+| `party(partyId)` | `Option[PartyRecord]` | Read one party from the store |
+| `listParties` | `List[PartyRecord]` | Read all parties from the store |
+| `activeContracts(partyId, filters)` | `ActiveContracts` | Read contracts by template or interface |
+
+### Transactions
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `externalSubmit(partyId, appName, commandId, commands, disclosedContracts, …)` | `SubmissionResult` | Prepare, sign, and send |
+| `externalPrepare(partyId, appName, commandId, commands, disclosedContracts, …)` | `PreparedTransaction` | Prepare and check |
+| `externalSignAndExecute(partyId, appName, commandId, preparedTxB64, hashingSchemeVersion, hashB64, …)` | `SubmissionResult` | Sign with a key in the wallet, and send |
+| `externalExecute(partyId, appName, commandId, preparedTxB64, hashingSchemeVersion, hashB64, signatures, …)` | `SubmissionResult` | Send with signatures made elsewhere |
+| `signTransaction(partyId, commandId, preparedTxB64, hashingSchemeVersion, hashB64, signer)` | `OwnerSignature` | Sign only |
+| `internalSubmit(partyId, appName, commandId, commands, disclosedContracts, …)` | `SubmissionResult` | Submit as an internal party |
+| `mayHaveLanded(partyId, commandId)` | `Option[SubmissionResult]` | The earlier attempt, or `None` when you can send again |
+| `completionsOf(parties, since = None, limit = None)` | `List[CommandCompletion]` | How the parties' commands ended |
+| `saveCompletion(completion)` | `CompletionRecord` | Save a completion from your own feed |
+
+Optional arguments, where they apply:
+
+| Argument | Meaning |
+| --- | --- |
+| `signers` | The multisig owners who approve in this call |
+| `maxRecordTime` | The latest time at which the ledger may accept the transaction |
+| `minLedgerTime` | The earliest ledger time of the transaction |
+| `deduplicationPeriod` | How long the participant refuses the same command id again |
+
+### Results
+
+```scala
+final case class SubmissionResult(status: SubmissionStatus, submissionId: Option[String])
+
+enum SubmissionStatus:
+  case Submitting, Submitted, SubmittedInternal
+  case AwaitingSignatures(signed: Int, threshold: Int)
+  case Refused(reason: String)
+  case Rejected(reason: String)
+  case RejectedInternal(reason: String)
+  case Failed(reason: String)
+  case FailedInternal(reason: String)
+
+enum CompletionStatus:
+  case Succeeded(updateId: Option[String])
+  case Failed(code: Int, message: String)
+  case Unknown
+  case Expired
+  case Rejected(owner: String, reason: Option[String])
+```
+
+[Transactions](/enterprise-wallet/sdk/transactions#read-the-result) explains what each one means.
+
+## TokenStandard
+
+Every write takes `partyId`, `appName`, and, unless it says otherwise, a `commandId`. The table leaves them out.
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `holdings(partyId)` | `Holdings` | Holdings, and `balances` per token |
+| `transfer(receiver, instrument, amount, …)` | `SubmissionResult` | Send one transfer |
+| `batchSend(transfers, …)` | `SubmissionResult` | Send several transfers in one transaction |
+| `transferInstructions(partyId)` | `List[TransferInstruction]` | Transfers that wait for an answer |
+| `respond(instructionId, response)` | `SubmissionResult` | Accept, reject, or withdraw one |
+| `withdrawExpired()` | `List[Withdrawal]` | Take back what expired. No command id |
+| `preapproval(partyId, kind)` | `Option[Preapproval]` | Read a preapproval |
+| `preapprove(kind, renewWithin, lifetime)` | `Option[SubmissionResult]` | Create or renew one |
+| `maintain(instrument, policy)` | `Option[SubmissionResult]` | Merge or split holdings, if needed |
+| `merge(instrument, …)`, `split(instrument, pieces, …)` | `SubmissionResult` | Merge or split now. `merge` returns an `Option` |
+| `transferHistory(partyId, …)`, `transferPage(partyId, …)` | `List[TransferRecord]`, `TransferPage` | Past transfers |
+| `allocations(partyId)` | `List[Allocation]` | Funds locked for settlements |
+| `withdrawAllocation(allocationId)` | `SubmissionResult` | Release one |
+| `usdcBridgeSetup()` | `UsdcBridgeSetup` | Request the bridge agreement |
+| `usdcBridgeMint()` | `List[Minted]` | Mint waiting deposits. No command id |
+| `usdcBridgeWithdraw(amount, destinationRecipient, reference, requestId, …)` | `SubmissionResult` | Pay out to Ethereum |
+| `collectRewards(instrument)` | `List[Collected]` | Mint app rewards. No command id |
+
+## Streams
+
+| Stream | Emits |
+| --- | --- |
+| `trackParties` | `PartyRecord` |
+| `trackCompletions` | `CompletionRecord` |
+| `settleExpired(batchSize, delay, margin = 10.minutes)` | `CompletionRecord` |
+| `trackRemoteEvents(pollInterval, lag)` | `WalletEvent` |
+| `trackOwnership(pollInterval = 30.seconds, sliceTarget = 150, maxResumeAge = 10.days)` | `OwnershipEvent` |
+| `TokenStandard.react(lag = 10.seconds)` | `CompletionRecord` |
+
+Run each one once per store, and call it again when it fails. See [Run the streams](/enterprise-wallet/sdk/transactions#run-the-streams).
+
+## Events
+
+```scala
+enum WalletEvent:
+  case TransactionChanged(record: TransactionRecord, step: Option[TransactionStep], at: Instant)
+  case ProposalChanged(proposal: Proposal, action: Option[NotifiedAction], at: Instant)
+  case Completed(completion: CommandCompletion)
+
+enum TransactionStep:
+  case Record
+  case Sign(signers: List[String])
+  case Reject(owner: PartyId, reason: Option[String])
+  case Cancel(reason: Option[String])
+  case Sent(submissionId: String, status: SubmissionStatus)
+
+trait WalletEventBus:
+  def publish(event: WalletEvent): IO[Unit]
+  def subscribe(parties: Set[PartyId], owners: Set[PartyId] = Set.empty): Resource[IO, Stream[IO, WalletEvent]]
+  def subscribeAll: Resource[IO, Stream[IO, WalletEvent]]
+  def follow(parties: Set[PartyId], owners: Set[PartyId], lag: FiniteDuration)(missed: Instant => IO[List[WalletEvent]]): Stream[IO, WalletEvent]
+  def followAll(lag: FiniteDuration)(missed: Instant => IO[List[WalletEvent]]): Stream[IO, WalletEvent]
+
+WalletEventBus.inMemory(maxQueued: Int): IO[WalletEventBus]
+```
+
+## Interconnect
+
+```scala
+final case class WalletHome(baseUri: Uri, tokens: AccessTokens)
+
+ParticipantInterconnect(lookup: PartyId => IO[Option[String]], homes: Map[String, WalletHome], client: Client[IO], ttl = 1.hour, wsClient = None)
+AdminApiInterconnect(admin: CantonAdmin, synchronizerId: String, homes: Map[String, WalletHome], client: Client[IO], ttl = 1.hour, wsClient = None)
+
+InterconnectApiClient(client: Client[IO], baseUri: Uri, tokens: AccessTokens, ws = None)
+InterconnectApi.serverEndpoints(wallet, validator: JwtValidator, tokens: Option[TokenStandard] = None)
+InterconnectApi.webSocketServerEndpoints(wallet, events: WalletEventBus, validator: JwtValidator)
+```
+
+## Errors
+
+Errors are cases of `WalletError`. The status is what the [interconnect API](/enterprise-wallet/sdk/http-endpoints) returns for each. For multisig errors, see the [multisig reference](/multisig/enterprise-wallet/api-reference#errors).
+
+**Parties and keys**
+
+| Error | Status | When |
+| --- | --- | --- |
+| `InvalidMnemonic` | 400 | The mnemonic has an unknown word, or a wrong length or checksum |
+| `UnknownParty(partyId)` | 404 | The party is not in the wallet |
+| `UnknownKey(publicKeyHex)` | 404 | The key is not in the wallet |
+| `NotInternal(partyId)`, `NotExternal(partyId)` | 422 | The call is for the other kind of party |
+| `NotHosted(partyId)` | 422 | The participant does not host the party |
+| `Conflict(partyId, reason)` | 409 | The party is in the wallet with other details |
+
+**Transactions**
+
+| Error | Status | When |
+| --- | --- | --- |
+| `UnexpectedTransaction(commandId, reason)` | 422 | The prepared transaction is not what you asked for. Nothing was signed |
+| `MigrationBehind(saved, current)` | 500 | The wallet runs with an older migration id than its saved completions |
+| `NodeUnsupported(what)` | 501 | The participant is too old for the call |
+
+**Tokens**
+
+| Error | Status | When |
+| --- | --- | --- |
+| `InsufficientHoldings(instrument, amount, available)` | 422 | Not enough free holdings |
+| `HoldingsReserved(contractIds)` | 409 | Another command uses the holdings you named |
+| `UnknownRegistry(instrument)` | 422 | No registry is configured for the token |
+| `InstructionRefused`, `AllocationRefused` | 422 | The party cannot act on it, or it is gone |
+| `NoBatchTransferWorkflow`, `NoUsdcBridge` | 501 | The feature is not configured |
+| `NoUsdcBridgeAgreement`, `UsdcBridgeAgreementAmbiguous` | 422, 409 | The party has no bridge agreement, or more than one |
+| `ScannerFailed(status, message)` | 502 | The scanner refused a history call |
+
+**Remote parties and events**
+
+| Error | Status | When |
+| --- | --- | --- |
+| `NotLocal(partyId)` | 422 | The call works only in the party's home wallet |
+| `RemoteUnavailable(partyId)` | 501 | The wallet has no interconnect |
+| `UnknownHome(partyId, reason)` | 502 | The interconnect finds no home for the party |
+| `Remote(partyIds, error)` | the home's | The home refused the call |
+| `HomeUnreachable(partyIds, cause)` | 502 | The home did not answer |
+| `SubscriberBehind(parties, owners, maxQueued)` | 503 | A subscriber fell too far behind |

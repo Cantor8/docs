@@ -1,0 +1,90 @@
+---
+title: "Operations"
+description: "Run the Enterprise Wallet App in production: checklist, backups, health, metrics, logs, several instances, and upgrades."
+icon: "gauge"
+---
+
+## Production checklist
+
+- [ ] `DB_TYPE=psql`, with database backups that you have tested.
+- [ ] `WALLET_MNEMONIC` and `WALLET_STORE_KEY` in a secret manager, and backed up apart from the database.
+- [ ] `AUTH_TYPE` set to your identity provider, not `noop`.
+- [ ] The API behind TLS and reachable only by your own services.
+- [ ] A fixed image version, not `latest`.
+- [ ] `COMPLETIONS_SWITCH=true` in exactly one instance.
+- [ ] Every token you use in `LEDGER_INSTRUMENTS`, each with the right `admin` party.
+- [ ] Alerts on the [metrics](#metrics) below.
+
+## Back up
+
+You need three things to restore a wallet:
+
+| What | Why |
+| --- | --- |
+| The mnemonic, and the passphrase if you set one | Every external account's key comes from it |
+| `WALLET_STORE_KEY` | Decrypts the keys in the database |
+| The database | Knows which accounts exist, the state of commands, and collected multisig signatures |
+
+<Warning>
+  Do not start with an empty database and the same mnemonic. The App would not know the old accounts, and new ones would reuse their keys. Restore the database first.
+</Warning>
+
+## Health
+
+`GET /health` checks the database. It answers `{"status":"healthy"}` and needs no token. Use it for container health checks and load balancers.
+
+## Metrics
+
+The App serves Prometheus metrics at `/metrics` on port `9464`. The port needs no token, so keep it on your private network. Metrics never contain party ids.
+
+These are worth an alert:
+
+| Metric | Alert when |
+| --- | --- |
+| `wallet_api_dependency_up{dependency="database"}` | It is `0`: the database is down |
+| `wallet_api_loop_consecutive_failures` | It keeps growing: the background job in the `loop` label fails each time |
+| `wallet_api_batches{status="accepted"}` | It stays above zero: a batch has no result, and its sender is blocked |
+| `wallet_api_request_total{status="5xx"}` | Its rate rises: calls are failing |
+| `wallet_api_request_duration_seconds` | Calls get slower |
+
+A common cause of a growing `track_completions` failure count is a ledger user without `CanReadAsAnyParty`.
+
+## Logs
+
+The App writes structured JSON to standard output. Read it with `docker compose logs wallet-api`, or collect it with your own tools.
+
+### Share logs with Cantor8
+
+This is optional. If you want Cantor8 to help you troubleshoot, you can ship logs and metrics with a Grafana Alloy container next to the wallet. Contact [info@cantor8.tech](mailto:info@cantor8.tech). You receive the Compose and Alloy files, and credentials for `.env.logging`:
+
+```bash .env.logging
+LOKI_PUSH_URL=<from Cantor8>
+METRICS_PUSH_URL=<from Cantor8>
+LOKI_USERNAME=<from Cantor8>
+LOKI_PASSWORD=<from Cantor8>
+PARTNER_ID=<from Cantor8>
+EWALLET_ID=<a unique name for this installation>
+DEPLOYMENT_ENV=production
+```
+
+Keep `EWALLET_ID` the same across upgrades, and never use it for two installations. Without these credentials the wallet runs normally, and nothing leaves your infrastructure.
+
+## Several instances
+
+You can run several instances behind one load balancer. They must share:
+
+- the same PostgreSQL database
+- the same `WALLET_MNEMONIC`, `WALLET_PASSPHRASE`, and `WALLET_STORE_KEY`
+
+Then decide where each background job runs:
+
+| Switch | Turn on in |
+| --- | --- |
+| `COMPLETIONS_SWITCH`, `MULTISIG_OWNERSHIP_SWITCH` | Exactly one instance |
+| The other automations | One instance. Two are safe, but do the same work twice |
+
+## Upgrade
+
+1. Read the release notes for new or changed variables.
+2. Back up the database.
+3. Change the image version and restart. The App updates its tables at startup.

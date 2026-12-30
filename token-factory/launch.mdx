@@ -30,9 +30,11 @@ One instrument needs a record you and Cantor8 both sign off before bootstrap:
 | --------------- | --------------------------------------------------------------------------------- |
 | Ticker          | Stable id. Unique for this admin, including after retirement                      |
 | Name and symbol | What wallets display                                                              |
-| Decimals        | Integer from 0 to 10. Fixed at creation. Every later amount is checked against it |
+| Decimals | Integer from 0 to 10. You can raise it later, never lower it. Every amount is checked against it |
 | Transferable    | On: holders can transfer and allocate. Off: the instrument moves by mint and burn |
-| Issuer          | A party you control                                                               |
+| Issuer | A party you control |
+| Issuance cap | Optional. The most that can ever be minted. [Issuance cap](/token-factory/operations#issuance-cap) |
+| Freeze readers | The operator, if you have one, and every party that will execute settlements. Up to 10. [Freeze readers](/token-factory/compliance#freeze-readers) |
 
 One admin can issue further instruments later, on the same factory, by the same kind of signed step. Each new ticker is agreed the same way.
 
@@ -50,12 +52,12 @@ On your identity provider:
 
 | Client                          | Used by                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------ |
-| Ledger user, client credentials | Token App, which submits mint, burn, pause, and freeze                   |
+| Ledger user, client credentials | Token App, which submits mint and burn |
 | Token App audience              | Your services that call Token App                                        |
 
 Grant the ledger user `CanActAs` and `CanReadAs` for every party Token App will submit as: admin and issuer. That may be one party or two.
 
-Cantor8 issues the Registry admin client to you. You store it as a cluster secret. You do not put it in the values file.
+Cantor8 issues the Registry admin client to you. You store it as a cluster secret. You do not put it in the values file. You use the same client to pause and freeze.
 
 ### Suite DAR
 
@@ -83,7 +85,7 @@ Skip this to launch issuance and transfer only. Token App does not post rewards.
 
 ## The steps
 
-Four steps. At the end you can mint through Token App, a wallet can transfer, and you have paused and unpaused once through Token App.
+Four steps. At the end you can mint through Token App, a wallet can transfer, and you have paused and unpaused once.
 
 | Step                            | Result                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------- |
@@ -159,11 +161,11 @@ Do these in order. Each one fails for a different missing piece, so keep them se
 | Read the treasury balance                             | `GET /data/admin/holdings` shows the holding. `/status` shows supply once the monitor has completed a cycle  |
 | Transfer between two parties the way a wallet will    | The sender's wallet uses the public Registry, submits on its participant, and the receiver's balance updates |
 | Metrics                                               | Your scraper reads `GET /metrics`. The monitor timestamp is recent                                           |
-| Pause and unpause through Token App                   | The instrument stops and resumes. Do this on a test network or a test instrument                             |
+| Pause and unpause as your admin | The instrument stops and resumes. Do this on a test network or a test instrument |
 
-Pause and unpause are admin operations. Token App fetches the context from the Registry admin API and submits it with the ledger user from the prerequisites. The actions are in [Compliance](/token-factory/compliance).
+You pause and unpause without Token App: fetch the context from the Registry admin API, then submit it on your participant. [Compliance](/token-factory/compliance#submit-a-control) has the commands.
 
-The instrument is live. A party you control authorized the mint, a wallet can move it, and you have stopped and resumed it through Token App.
+The instrument is live. A party you control authorized the mint, a wallet can move it, and you have stopped and resumed it.
 
 </Step>
 </Steps>
@@ -172,7 +174,8 @@ The instrument is live. A party you control authorized the mint, a wallet can mo
 
 | Event                                       | What you do                                                                                                   |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| A new suite release                         | Vet the new DAR on every submitting participant, then apply the configuration Cantor8 ships with that release |
+| A new suite release | Vet the new DAR on every submitting participant, [check that they all have it](/token-factory/operations#check-who-has-vetted-a-release), then apply the configuration Cantor8 ships with that release. Unvet older versions when the release notes say so |
 | A new instrument                            | Agree the record, sign the add, Cantor8 lists it on the Registry, add it to Token App                         |
-| A new holder who must be minted to directly | That holder signs a mint delegation. Transfer from the treasury does not need one                             |
+| A new holder who must be minted to directly | That holder signs a mint delegation. Transfer from the treasury does not need one |
+| A new operator or settlement executor | Add it as a [freeze reader](/token-factory/compliance#freeze-readers) before it starts |
 | A party you no longer want in circulation   | Freeze the party, or pause the instrument. [Compliance](/token-factory/compliance)                                    |

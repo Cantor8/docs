@@ -1,0 +1,84 @@
+---
+title: "Set up multisig in the SDK"
+sidebarTitle: "Set it up in the SDK"
+description: "Add multisig parties to a service that uses the Enterprise Wallet SDK."
+icon: "wrench"
+---
+
+This page adds multisig to a wallet that you built with the [Enterprise Wallet SDK](/enterprise-wallet/sdk/installation). Set up that wallet first.
+
+If you want multisig without writing Scala, use the [Enterprise Wallet App](/multisig/enterprise-wallet/app).
+
+## What you need
+
+- **The participant's Admin API**, reachable from your application, on Canton 3.6 or later. Multisig reads and writes the topology through it.
+- **A token for the Admin API** that allows reading and writing the topology, if your participant requires one.
+- **`CanExecuteAs`** for your ledger user on each multisig party.
+
+The multisig SDK comes with the wallet SDK, so you do not have to add a dependency. If you do add it, use the version that the wallet was built with: `multisig-sdk` 0.5.0 for `enterprise-wallet-sdk` 0.5.0.
+
+## Build the multisig SDK
+
+```scala
+def multisigSdk(admin: CantonAdmin): IO[MultisigSdk] =
+  for
+    synchronizers <- MultisigSdk.connectedSynchronizers(admin)
+    proposals     <- InMemoryProposalStore.create // for local runs only
+    transactions  <- InMemoryTransactionStore.create
+    ownership     <- InMemoryOwnershipStore.create
+  yield MultisigSdk(admin, synchronizers.head.id, proposals, transactions, ownership)
+```
+
+`CantonAdmin.resource(AdminApiConfig("https://participant.example.com:5002"), adminToken)` gives you `admin`.
+
+<Warning>
+  The in-memory stores lose proposals and collected signatures on restart. For anything beyond a local run, implement the three stores on your database. See [Storage](/multisig/multisig-sdk/storage).
+</Warning>
+
+## Pass it to the wallet
+
+Add one argument where you create the wallet:
+
+```scala
+def walletWithMultisig(
+  ledger: DefaultApiEndpoints[IO],
+  ledgerWs: LedgerWsEndpoints,
+  ledgerToken: IO[_Authorization.Bearer],
+  store: WalletStore,
+  events: WalletEventBus,
+  synchronizerId: String,
+  multisig: MultisigSdk,
+): EnterpriseWallet =
+  EnterpriseWallet(
+    ledger, ledgerWs, ledgerToken, store, events, synchronizerId, migrationId = 0L,
+    txTimeout = Some(Duration.ofMinutes(5)),
+    multisig  = Some(multisig),
+  )
+```
+
+Without `multisig`, every multisig call raises `WalletError.MultisigUnavailable`, and everything else works.
+
+## Run one more stream
+
+Add `trackOwnership()` to the [streams that you already run](/enterprise-wallet/sdk/transactions#run-the-streams). It keeps an index of who owns which party, which `multisigPartiesOf` reads.
+
+The other streams cover multisig as well:
+
+- `trackParties` follows multisig parties until they are hosted.
+- `settleExpired` ends transactions that did not get enough signatures in time.
+
+## If the keys and the party are in different places
+
+An owner's key can be in one wallet, and the party in another. Then the two wallets connect through an `interconnect`, and the wallet that holds only keys needs neither the multisig SDK nor the Admin API. See [Remote parties](/enterprise-wallet/sdk/remote-parties) and [Deployment topologies](/multisig/deployment-topologies).
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Parties" icon="users" href="/multisig/enterprise-wallet/parties">
+    Propose a party, collect approvals, and change owners.
+  </Card>
+
+  <Card title="Transactions" icon="right-left" href="/multisig/enterprise-wallet/transactions">
+    Sign, collect signatures, reject, and review.
+  </Card>
+</CardGroup>

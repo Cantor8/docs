@@ -29,9 +29,9 @@ Wallets take a different path. A wallet calls the Registry public API with no cr
 
 | Hop                                | Provider  | Client                                                                                  | What the credential allows                                                                                   |
 | ---------------------------------- | --------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Your service to Token App          | Yours     | A client your callers use. Audience is the one you set for Token App, default `m2m-api` | Call Token App: mint, burn, pause, freeze, history, status                                                   |
+| Your service to Token App | Yours | A client your callers use. Audience is the one you set for Token App, default `m2m-api` | Call Token App: mint, burn, history, status |
 | Token App to your Ledger API       | Yours     | The ledger user Token App runs as                                                       | `CanActAs` and `CanReadAs` for your admin and issuer party. The participant then signs                       |
-| Token App to Registry admin API    | Cantor8's | A client Cantor8 issues to you                                                          | Fetch admin choice contexts. The audience is the Registry's admin audience. This call does not submit        |
+| Token App, or your admin, to Registry admin API | Cantor8's | A client Cantor8 issues to you | Fetch admin choice contexts for your organization's instruments. The audience is the Registry's admin audience. This call does not submit |
 | Registry to the Cantor8 Ledger API | Cantor8   | Cantor8's ledger user                                                                   | Read as the observer. Cantor8 holds this client                                                              |
 | Wallet to Registry public API      | None      | None                                                                                    | Read instruments and fetch transfer and allocation contexts                                                  |
 | Token App probes                   | None      | None                                                                                    | `GET /healthz` and `GET /metrics` are open on the service, so your scraper can reach them inside the cluster |
@@ -48,16 +48,18 @@ The ledger user is the identity the participant associates with Token App. It ne
 
 | Right       | On                                                      | Why                                                                                                    |
 | ----------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `CanActAs`  | Each party you assign to admin or issuer                | Token App submits mint, burn, pause, freeze, and compliance actions as those parties                   |
+| `CanActAs` | Each party you assign to admin or issuer | Token App submits mint and burn as those parties. You can use the same user to submit pause, freeze, and compliance actions |
 | `CanReadAs` | The same parties                                        | Read holdings and resolve a burn                                                                       |
 
-The user is scoped to those parties. It is not granted a right to act as any party on the participant. Operators call Token App. They do not submit ledger commands themselves.
+The user is scoped to those parties. It is not granted a right to act as any party on the participant. Operators call Token App to mint and burn. They do not submit those ledger commands themselves.
 
 ## What the Registry credential does, and what it does not
 
-The Registry checks the bearer token on `/api/{prefix}/admin/**`. A token whose audience is the configured admin audience is an admin caller. Token App presents that token and receives a choice context for the admin operation: mint, burn, pause, freeze, compliance burn, or seizure, wherever that operation needs a prepared context.
+The Registry checks the bearer token on `/api/{prefix}/admin/**`: its issuer, its audience, and the organization it was issued for. Cantor8 sets the organization on your client. A token without one, or a request for another organization's instrument, gets a 403. In a batch, one such instrument refuses the whole request.
 
-The M2M token authorizes that fetch. Token App then submits the context on your participant, as the party you assigned, with the ledger user above. The Registry's own ledger user reads as the observer and is not granted act-as on your parties.
+A valid token receives a choice context for the admin operation: mint, burn, pause, freeze, or compliance burn.
+
+The M2M token authorizes that fetch. Token App, or you, then submits the context on your participant, as the party you assigned. The Registry's own ledger user reads as the observer and is not granted act-as on your parties.
 
 Public routes under `/api/{prefix}/registry/**` accept unauthenticated calls. They return instrument metadata and the contexts wallets submit. Health and the metrics endpoint are open for the operator of the Registry.
 
@@ -66,7 +68,7 @@ Public routes under `/api/{prefix}/registry/**` accept unauthenticated calls. Th
 | Provider                   | Default operator | Clients it issues                                                        |
 | -------------------------- | ---------------- | ------------------------------------------------------------------------ |
 | Your identity provider     | You              | Ledger user. Callers of Token App. These can be two clients in one realm |
-| Registry identity provider | Cantor8          | The client Token App uses for the admin API                              |
+| Registry identity provider | Cantor8 | The client that Token App and your admin use for the admin API |
 | Cantor8 node provider      | Cantor8          | The Registry's own ledger client. Invisible to you                       |
 
 When a party you control is hosted on a Cantor8-operated participant, the ledger provider may be Cantor8's, and the client is still issued for your ledger user. You hold the key. Operating the node does not transfer it.
@@ -76,7 +78,7 @@ When a party you control is hosted on a Cantor8-operated participant, the ledger
 | Key                 | Where it lives                                                                 | Who uses it                                                 |
 | ------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | Parties you control | Your custody. Your participant signs with them                                 | Mint, burn, pause, freeze, compliance, and the delegation   |
-| Validator party     | Your custody, unless you have asked Cantor8 to operate the validator           | Factory creation, and proposing seizure of locked funds     |
+| Validator party | Your custody, unless you have asked Cantor8 to operate the validator | Factory creation, proposing seizure of locked funds, and setting an issuance cap |
 | Observer            | Cantor8's participant                                                          | The Registry reads as this party                            |
 | OIDC client secrets | Your cluster secrets, and Cantor8's secret store for Cantor8-operated services | The hops in the table above                                 |
 

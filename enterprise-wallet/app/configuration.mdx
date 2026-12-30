@@ -1,0 +1,271 @@
+---
+title: "Configuration"
+description: "Every environment variable of the Enterprise Wallet App, grouped by what it controls."
+icon: "sliders"
+---
+
+You configure the App with environment variables only. It checks them at startup. If one is missing or not valid, the App stops and logs its name.
+
+Durations are written like `30s`, `5m`, or `1h`. Switches take `true` or `false`.
+
+## Required
+
+A minimal setup needs these. See [Get started](/enterprise-wallet/app/get-started) for a complete example.
+
+<ParamField path="WALLET_MNEMONIC" type="string" required>
+  The BIP39 phrase that the account keys are derived from.
+</ParamField>
+
+<ParamField path="CLIENT_ID" type="string" required>
+  A name for this wallet. It is the app name of transfers that give none.
+</ParamField>
+
+<ParamField path="AUTH_TYPE" type="string" required>
+  `auth0`, `keycloak`, `custom`, or `noop`. See [Authentication](/enterprise-wallet/app/authentication) for the settings of each.
+</ParamField>
+
+<ParamField path="LEDGER_API_URL" type="string" required>
+  The JSON Ledger API of your participant.
+</ParamField>
+
+<ParamField path="LEDGER_SYNCHRONIZER_ID" type="string" required>
+  The synchronizer that the wallet's transactions go to.
+</ParamField>
+
+<ParamField path="LEDGER_MIGRATION_ID" type="number" required>
+  The migration id of the network. Update it after a network migration.
+</ParamField>
+
+## Wallet
+
+<ParamField path="WALLET_PASSPHRASE" default="empty" type="string">
+  An optional BIP39 passphrase. It changes every derived key, so set it before you create accounts and never change it.
+</ParamField>
+
+<ParamField path="WALLET_STORE_KEY" type="string">
+  Encrypts private keys in the database. Required with `DB_TYPE=psql`. Generate it with `openssl rand -base64 32`.
+
+  Keep the same value across restarts and restores. Keys that were stored under another value cannot be read.
+</ParamField>
+
+## Participant
+
+<ParamField path="LEDGER_TOKEN_URI, LEDGER_CLIENT_ID, LEDGER_CLIENT_SECRET" type="string">
+  The OAuth client credentials of your ledger user. Set all three, or none for a participant without authentication.
+</ParamField>
+
+<ParamField path="LEDGER_TX_TIMEOUT" default="5m" type="duration">
+  How long a transaction from `/external/prepare` can be executed. Raise it when people need time to sign. Transfers use their `executeBefore` instead.
+</ParamField>
+
+<ParamField path="LEDGER_ADMIN_API_URL" type="string">
+  The participant's Admin API. Setting it enables [multisig](/multisig/enterprise-wallet/app). Use `https://host:port` for TLS or `http://host:port` without. The ledger user's token must be allowed to read and write the participant's topology.
+</ParamField>
+
+## Tokens
+
+<ParamField path="LEDGER_INSTRUMENTS" default="[]" type="JSON">
+  The tokens that the wallet serves. The wallet ignores every other token.
+</ParamField>
+
+```json
+[
+  {
+    "id": "Amulet",
+    "admin": "DSO::1220...",
+    "registry": "https://scan.example.com/api/scan",
+    "preapproval": { "kind": "amulet" }
+  },
+  {
+    "id": "USDCx",
+    "admin": "decentralized-usdc-interchain-rep::1220...",
+    "registry": "https://registry.example.com/api/usdcx",
+    "preapproval": { "kind": "utility", "operator": "operator::1220..." }
+  }
+]
+```
+
+In `.env`, write the list on one line.
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | Yes | The name that your calls use, such as `Amulet` |
+| `admin` | Yes | The party that administers the token |
+| `registry` | Yes | The base URL of the token's CIP-56 registry, path included. For Canton Coin, this is Scan. For a [Token Factory](/token-factory/introduction) token, it is the issuer's registry |
+| `ledgerId` | No | The token's id on the ledger, when it differs from `id` |
+| `preapproval` | No | How accounts can receive the token without accepting each transfer |
+| `holdings` | No | How the App [maintains holdings](/enterprise-wallet/app/automations#maintain-holdings) of the token |
+
+**Preapproval kinds**
+
+| Value | For |
+| --- | --- |
+| `{"kind":"amulet"}` | Canton Coin |
+| `{"kind":"cantor8"}` | A Token Factory token |
+| `{"kind":"utility","operator":"<party>"}` | A token of the Digital Asset utility registry, such as USDCx or CBTC. One preapproval covers all tokens of the same `admin` |
+
+**Holdings policies**
+
+| Value | Effect |
+| --- | --- |
+| `{"mode":"normal","mergeAt":10,"keepFree":2,"shortageBelow":0}` | The default. Merges the smallest holdings once `mergeAt` are free, down to `keepFree`. Add `minPiece` to also split the largest one while fewer than `keepFree` are free |
+| `{"mode":"buckets","slots":300,"minPiece":"10"}` | Keeps about twice `slots` holdings, for `slots` transfers at a time |
+
+Give `minPiece` no more decimals than the token has.
+
+## Batch transfers
+
+`/transfer/batch` and [auto-batch](/enterprise-wallet/app/auto-batch) run through a contract that is deployed on the network. Cantor8 gives you its values. Set all four, or none.
+
+<ParamField path="LEDGER_BATCH_WORKFLOW_PACKAGE" type="string">
+  The contract's package name.
+</ParamField>
+
+<ParamField path="LEDGER_BATCH_WORKFLOW_TEMPLATE_ID" type="string">
+  Its template id, as `<package id>:<module>:<entity>`.
+</ParamField>
+
+<ParamField path="LEDGER_BATCH_WORKFLOW_CONTRACT_ID" type="string">
+  Its contract id.
+</ParamField>
+
+<ParamField path="LEDGER_BATCH_WORKFLOW_BLOB" type="string">
+  Its created event blob, in base64.
+</ParamField>
+
+## USDC bridge
+
+Set all four, or none. The token is `USDCx`, which must also be in `LEDGER_INSTRUMENTS`.
+
+<ParamField path="LEDGER_USDC_BRIDGE_UTILITIES_URL" type="string">
+  The bridge's API.
+</ParamField>
+
+<ParamField path="LEDGER_USDC_BRIDGE_CROSS_CHAIN_REPRESENTATIVE" type="string">
+  The party that administers USDCx.
+</ParamField>
+
+<ParamField path="LEDGER_USDC_BRIDGE_UTILITY_OPERATOR" type="string">
+  The utility's operator party.
+</ParamField>
+
+<ParamField path="LEDGER_USDC_BRIDGE_OPERATOR" type="string">
+  The bridge's operator party.
+</ParamField>
+
+## Completions
+
+<ParamField path="COMPLETIONS_SWITCH" default="false" type="boolean">
+  Follows how each command ended. Turn it on in **exactly one** instance. The ledger user needs `CanReadAsAnyParty`. See [Follow completions](/enterprise-wallet/app/automations#follow-completions).
+</ParamField>
+
+## Automations
+
+[Automations](/enterprise-wallet/app/automations) explains each job.
+
+<ParamField path="WITHDRAW_EXPIRED_SWITCH" default="true" type="boolean">
+  Returns the funds of expired outgoing transfers.
+</ParamField>
+
+<ParamField path="USDC_BRIDGE_MINT_SWITCH" default="true" type="boolean">
+  Mints waiting USDCx deposits.
+</ParamField>
+
+<ParamField path="PREAPPROVAL_RENEW_SWITCH" default="true" type="boolean">
+  Renews Canton Coin preapprovals.
+</ParamField>
+
+<ParamField path="HOLDINGS_MAINTAIN_SWITCH" default="false" type="boolean">
+  Merges and splits holdings.
+</ParamField>
+
+The `AUTO_BATCH_*` variables are on the [Auto-batch](/enterprise-wallet/app/auto-batch#tune-it) page.
+
+## Multisig
+
+These take effect only with `LEDGER_ADMIN_API_URL`. [Multisig through the App](/multisig/enterprise-wallet/app) explains when to use them.
+
+<ParamField path="MULTISIG_OWNERSHIP_SWITCH" default="false" type="boolean">
+  Finds multisig parties that were created outside this wallet. Turn it on in **exactly one** instance.
+</ParamField>
+
+<ParamField path="MULTISIG_SIGNING_SWITCH" default="false" type="boolean">
+  Lets the automations act for multisig accounts, and sign with every owner key in this wallet.
+</ParamField>
+
+<ParamField path="MULTISIG_COSIGN_SWITCH" default="false" type="boolean">
+  Signs what another wallet's automations sent. Leave it off. It needs connections between wallets, which the App does not have yet.
+</ParamField>
+
+## Transfer history
+
+<ParamField path="TRANSFER_HISTORY_SOURCE" default="ledger" type="string">
+  Where `/history` reads from:
+
+  - `ledger`: your participant. The ledger user needs `CanReadAsAnyParty`, and `startDate` needs Canton 3.7. It shows transfers whose sender is on the same participant.
+  - `scanner`: the Cantor8 scanner. It needs the variables below, which Cantor8 gives you.
+</ParamField>
+
+<ParamField path="SCANNER_API_URL" type="string">
+  The scanner's base URL. Required with `scanner`.
+</ParamField>
+
+<ParamField path="SCANNER_TOKEN_URI, SCANNER_CLIENT_ID, SCANNER_CLIENT_SECRET" type="string">
+  The OAuth client for the scanner. Set all three, or none.
+</ParamField>
+
+<ParamField path="LEDGER_HISTORY_READ_LIMIT" default="5000" type="number">
+  The most ledger updates that one `/history` call reads. When it is reached, the answer has fewer events and a `nextStartDate`.
+</ParamField>
+
+<ParamField path="LEDGER_TIME_TOLERANCE" default="1m" type="duration">
+  The synchronizer's `ledgerTimeRecordTimeTolerance`, or more. Change it only if your synchronizer does not use Canton's default.
+</ParamField>
+
+## Database
+
+<ParamField path="DB_TYPE" default="in-memory" type="string">
+  `in-memory` or `psql`. Use `psql` for anything but a trial. With `in-memory`, a restart loses the accounts, and new ones start again from the first key.
+</ParamField>
+
+| Variable | Default |
+| --- | --- |
+| `DB_HOST` | `localhost` |
+| `DB_PORT` | `5432` |
+| `DB_NAME` | `wallet_api` |
+| `DB_USER` | `wallet_user` |
+| `DB_PASSWORD` | `changeme` |
+
+The App creates and updates its tables at startup.
+
+The connection pool rarely needs changes:
+
+| Variable | Default with `psql` | Default with `in-memory` |
+| --- | --- | --- |
+| `DB_NUM_THREADS` | `50` | `10` |
+| `DB_MAX_CONNECTIONS` | `50` | `10` |
+| `DB_MIN_CONNECTIONS` | `10` | `2` |
+| `DB_CONNECTION_TIMEOUT` | `30000` ms | `30000` ms |
+| `DB_IDLE_TIMEOUT` | `600000` ms | `600000` ms |
+
+## Server and metrics
+
+<ParamField path="LISTEN_HOST" default="0.0.0.0" type="string">
+  The address that the API listens on.
+</ParamField>
+
+<ParamField path="LISTEN_PORT" default="8080" type="number">
+  The port that the API listens on.
+</ParamField>
+
+<ParamField path="METRICS_SWITCH" default="true" type="boolean">
+  Serves [Prometheus metrics](/enterprise-wallet/app/operations#metrics).
+</ParamField>
+
+<ParamField path="METRICS_PORT" default="9464" type="number">
+  The port that the metrics listen on.
+</ParamField>
+
+<ParamField path="JAVA_OPTS" default="-Xms512m -Xmx4g" type="string">
+  JVM options. Set the heap to fit the container's memory limit.
+</ParamField>

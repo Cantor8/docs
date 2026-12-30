@@ -117,7 +117,7 @@ sequenceDiagram
     Each owner's wallet recomputes the hash from the prepared transaction, inspects what the transaction does, and signs the hash. Your application hands each signature to the SDK, which verifies it against the party's signing keys and threshold as the synchronizer holds them now.
   </Step>
   <Step title="Execute at the threshold">
-    While fewer than M owners have signed, the result is **Incomplete** and nothing is sent. The signature that reaches M makes it **Complete** and returns the party's full signature set. Your application executes with it. A late signature still adds up: Canton accepts more signatures than the threshold.
+    While fewer than M owners have signed, the result is **Incomplete** and nothing is sent. Your application can also record a transaction before anyone has signed, so that the owners find it in their listings. The signature that reaches M makes it **Complete** and returns the party's full signature set. Your application executes with it. A late signature still adds up: Canton accepts more signatures than the threshold.
   </Step>
   <Step title="Settle">
     Whether the transaction was committed, expired, or given up is your application's to know, as for any party. The SDK does not track it and never deletes. Your application drops the transaction from its store when it is done with it.

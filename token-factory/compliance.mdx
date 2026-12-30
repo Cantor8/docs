@@ -6,9 +6,9 @@ keywords: ["Token Factory", "Canton", "compliance"]
 icon: "shield-halved"
 ---
 
-The controls below are ledger transactions of your admin party. You invoke them through Token App. Token App fetches a choice context from the Registry admin API, using its M2M credential, and submits that context on your participant.
+The controls below are ledger transactions of your admin party. For most of them, you fetch a prepared context from the Registry admin API with your M2M credential, then submit it on your participant. Token App does not submit them, so these controls work even when Token App is down.
 
-The Registry prepares the context and does not submit it. Its ledger user is a reader. Prove pause and unpause through Token App once, on a test network or a test instrument. [Launch](/token-factory/launch) includes that check.
+The Registry prepares the context and does not submit it. Its ledger user is a reader. Prove pause and unpause once, on a test network or a test instrument. [Launch](/token-factory/launch) includes that check.
 
 ## Controls
 
@@ -17,19 +17,89 @@ The Registry prepares the context and does not submit it. Its ledger user is a r
 | Pause one instrument                 | Admin                              | Ordinary mint, burn, transfer, and settlement of that instrument stop. Your other instruments continue          |
 | Resume one instrument                | Admin                              | Ordinary actions resume                                                                                         |
 | Freeze every instrument of the admin | Admin                              | Ordinary mint, burn, transfer, and settlement stop across that admin's instruments                              |
-| Freeze one party                     | Admin                              | That party cannot send or receive. Applied to one instrument, or to every instrument of the admin               |
+| Freeze one party | Admin | That party cannot send or receive. Applied to one instrument, or to every instrument of the admin. There is no limit on how many parties you freeze |
 | Non-transferable instrument          | Admin, set on the instrument       | Holders do not transfer or allocate. Supply moves by mint and burn                                              |
 | Retire an instrument                 | Admin, after it is paused          | The ticker stays reserved and leaves the active public list                                                     |
 | Issuer burn                          | Issuer                             | Burns a liquid holding. Refused while the instrument is paused or the party is frozen. This is an ordinary burn |
 | Compliance burn                      | Admin, with a reason               | Burns a liquid holding while pause or freeze is in effect                                                       |
 | Seize a liquid holding               | Admin, with a reason               | Moves the holding onto the admin. A later ordinary transfer moves it onward                                     |
-| Seize locked funds                   | Admin and validator, with a reason | Burns funds locked in a pending transfer or allocation                                                          |
+| Cancel a frozen party's pending transfer or v1 allocation | Admin | The locked amount goes back to the sender |
+| Seize locked funds | Admin and validator, with a reason | Burns funds locked in a pending transfer or allocation |
 
 A reason is required on compliance burn and on both seizures. The reason is returned in the transaction result under the network field `splice.lfdecentralizedtrust.org/reason`, so an auditor can read it from the ledger.
 
 <Info>
-Pause and freeze are checked when the action executes, not only when it is created. Freezing a party after they have created an offer still stops the receiver from accepting it.
+Pause and freeze are checked when the action executes, not only when it is created.
 </Info>
+
+## Submit a control
+
+Get a token from the Registry identity provider with the client Cantor8 issued to you. Then fetch the context. This example pauses one instrument:
+
+```bash
+curl -sS -X POST "$REGISTRY/api/$ORG/admin/instruments/TOKEN/pause" \
+  -H "Authorization: Bearer $REGISTRY_TOKEN"
+```
+
+The response has everything the ledger command needs:
+
+```json
+{
+  "choiceContext": {
+    "requiredActAs": ["<your-admin-party>"],
+    "factoryId": "<contract-id>",
+    "templateId": "<template-id>",
+    "choice": "TokenFactory_UpdateInstrument",
+    "choiceArgument": {},
+    "disclosedContracts": []
+  }
+}
+```
+
+Submit it to your participant's JSON Ledger API, `POST /v2/commands/submit-and-wait`, with a ledger user that can act as your admin:
+
+```json
+{
+  "commandId": "pause-2026-01-01-001",
+  "actAs": ["<requiredActAs>"],
+  "commands": [
+    {
+      "ExerciseCommand": {
+        "templateId": "<templateId>",
+        "contractId": "<factoryId>",
+        "choice": "<choice>",
+        "choiceArgument": {}
+      }
+    }
+  ],
+  "disclosedContracts": []
+}
+```
+
+Copy `choiceArgument` and `disclosedContracts` from the response as they are. Submit soon after you fetch: the context names contracts that can change.
+
+| Control | Registry route, under `/api/{prefix}/admin` | Body |
+| --- | --- | --- |
+| Pause or resume one instrument | `POST /instruments/{id}/pause`, `/instruments/{id}/unpause` | None |
+| Freeze or unfreeze a party on one instrument | `POST /instruments/{id}/freeze-party`, `/instruments/{id}/unfreeze-party` | `party` |
+| Freeze or unfreeze a party on every instrument | `POST /v1/token-config/freeze-party?instrumentId={id}`, `/v1/token-config/unfreeze-party?instrumentId={id}` | `party` |
+| Freeze or unfreeze every instrument | `POST /v1/token-config/freeze?instrumentId={id}`, `/v1/token-config/unfreeze?instrumentId={id}` | None |
+| Compliance burn | `POST /v1/admin-burn` | `instrumentId`, `holdingCids`, `amount`, `reason` |
+| Retire an instrument | `POST /instruments/{id}/retire` | None |
+
+The Registry has no route for the two seizures, or for cancelling one pending transfer or allocation. Ask Cantor8 for those commands, and rehearse them on a test network before you need them.
+
+## Freeze readers
+
+Each freeze is a contract on the ledger. A party can only check it if it can see it. The admin, the issuer, and the frozen party always can. Any other party that acts for someone else must be a **freeze reader** of the instrument:
+
+- an operator that mints and burns under an issuer delegation
+- an operator that splits holdings under a split delegation
+- an executor that settles allocations, such as a trading venue
+
+Without this, the ledger refuses the action with "Party is not a freeze reader of this instrument". Holders do not need it for their own transfers.
+
+An instrument can have up to 10 freeze readers. Name them when you create the instrument, or ask Cantor8 for the commands to add them later. Your admin signs them.
 
 ## Funds in flight
 
@@ -37,14 +107,23 @@ A pending transfer locks the sender's holding until the receiver accepts, the re
 
 | Outcome                                                      | When it is allowed                                                                                     |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Receiver accepts                                             | Sender and receiver are both unfrozen, and the instrument is not paused                                |
+| Receiver accepts | The receiver is not frozen, and the instrument is not paused |
 | Receiver rejects, or the sender withdraws after the deadline | The sender is unfrozen. The amount returns to the sender                                               |
 | Sender withdraws before the deadline                         | Only after the admin has allowed that withdrawal for this offer. A frozen sender still cannot withdraw |
-| Compliance seizure                                           | Admin and validator together. The locked amount is burned, and the reason is recorded                  |
+| Admin cancels | The sender or the receiver is frozen. The amount returns to the sender |
+| Compliance seizure | Admin and validator together. The locked amount is burned, and the reason is recorded |
 
-The deadline is the one the sender set on the offer. A frozen sender cannot take the locked amount back by waiting out that deadline, and a reject or cancel that would return it to them is refused. The amount stays locked until the admin and the validator seize it.
+The deadline is the one the sender set on the offer. A frozen sender cannot take the locked amount back by waiting for it.
 
-That seizure is the on-ledger dual control. The validator party proposes. Token App submits the admin's approval from the Registry context, and the validator can withdraw the proposal before that approval. Factory creation and factory removal use the same pair of parties, each signing their own part.
+A receiver cannot see that the sender was frozen after the offer was made, and could still accept it. So when you freeze a party on an instrument, the Registry's context also cancels the pending transfers that party has sent, in the same transaction. The amounts go back to the frozen party, who cannot move them. You can then burn or seize them.
+
+The freeze also removes the party's auto-accepts. They do not come back when you unfreeze.
+
+<Warning>
+A transfer sent at the same moment as the freeze can be missed. After you freeze a party, check for pending transfers from it, and cancel any that remain. Freezing a party on every instrument does not cancel pending transfers, but it does stop the receiver from accepting them.
+</Warning>
+
+Seizing locked funds needs two signatures. The validator party proposes, and your admin approves. The validator can withdraw the proposal before that approval. Factory creation and factory removal use the same pair of parties, each signing their own part.
 
 ## Where your own policy sits
 
@@ -55,7 +134,7 @@ Identity stays in your process. You decide which parties you create, which parti
 | A customer must pass your checks before they hold a balance | Mint only to parties you have approved, or transfer from the treasury only to those parties                     |
 | Approval is withdrawn                                       | Freeze the party. Pause the instrument if the question is the asset, not the person                             |
 | A legal order to destroy a balance                          | Compliance burn, with the order recorded as the reason                                                          |
-| A balance stuck in an offer from a frozen party             | Admin and validator seize the locked funds                                                                      |
+| A balance stuck in an offer from a frozen party | Cancel the offer as the admin, then burn or seize the balance. Or seize the locked funds together with the validator |
 | The asset must not circulate peer to peer                   | Create the instrument as non-transferable                                                                       |
 | Daily issuance and emergency stop are different duties      | Give the issuer and the admin their own parties, or require several approvers on one key. [Roles](/token-factory/roles) |
 

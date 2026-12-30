@@ -1,93 +1,73 @@
 ---
 title: "Common use cases"
-description: "How partners apply C8 Enterprise Wallet — what it is, who it's for, and the business value it delivers."
+description: "How institutions use Enterprise Wallet, and which parts of it each setup needs."
 icon: "list-check"
 ---
 
-## What it is
-
-C8 Enterprise Wallet is a ready-made custody and operations layer that allows institutions to hold, transfer, and govern Canton-native assets across multiple parties and entities.
-
-It gives enterprise teams a compliant and operationally robust way to manage on-ledger assets at scale — with role-based controls, approval policies, and high-throughput execution — without building custody infrastructure from scratch.
-
-## Why it matters
-
-For most institutions, operating a wallet at enterprise scale is complex and operationally sensitive. It requires:
-
-- Multi-party key management
-- Role-based access and approval policies
-- High-throughput transaction execution
-- Multi-asset balance and reporting
-
-<Check>
-  C8 Enterprise Wallet removes that complexity. Institutions can focus on their treasury and product operations while C8 handles the custody and execution layer.
-</Check>
-
-## Why it stands out
-
-Even teams with no prior ledger experience can easily adopt C8 Enterprise Wallet. It abstracts away the hardest parts of working with ledgers — key management, UTXO handling, party orchestration, ledger communication — so institutions don't need in-house DLT expertise to go live.
-
-Partners simply integrate the service and immediately gain capabilities that legacy, centralized payment infrastructure cannot match:
-
-- **Private transactions** — sub-transaction privacy at the ledger level, not bolted-on at the application layer.
-- **Fast settlement** — operations execute in seconds, not the hours or days typical of legacy rails.
-- **Self-custody by default** — institutions stay in full control of their own funds and keys, instead of trusting a centralized operator.
-- **Operational simplicity** — C8 takes on the heavy technical lifting; partners focus on their own product and treasury workflows.
-- **Lower transaction processing costs** — significantly cheaper per-transaction economics compared to traditional fiat infrastructure.
-
-The result: enterprises move from outdated, slow, opaque infrastructure to a modern, private, self-custodial layer — without taking on the engineering burden that usually comes with it.
+Enterprise Wallet is for organizations that hold Canton assets themselves and want software, not people, to operate the wallet. It takes care of keys, holdings, signing, and retries, so your team does not need Canton expertise to go live.
 
 ## Who it is for
 
-C8 Enterprise Wallet is designed for institutions and operations teams that need to manage Canton-native assets at scale.
-
 <CardGroup cols={2}>
-  <Card title="Banks and financial institutions" icon="building-columns">
-  </Card>
-
-  <Card title="Asset managers and funds" icon="chart-pie">
-  </Card>
-
   <Card title="Corporate treasury teams" icon="vault">
-  </Card>
-
-  <Card title="Custodians and brokers" icon="shield-halved">
+    Hold balances, pay counterparties, and move funds in and out through the USDC bridge.
   </Card>
 
   <Card title="Payment and settlement operators" icon="money-bill-transfer">
+    Send large numbers of payouts and track each one to its result.
   </Card>
 
-  <Card title="Institutional trading desks" icon="chart-line">
+  <Card title="Custodians, brokers, and funds" icon="shield-halved">
+    Keep one account per client or per fund, with keys in your own infrastructure.
   </Card>
 
-  <Card title="Interbank payment infrastructure" icon="building-columns">
-  </Card>
-
-  <Card title="Teams building custom financial products on the C8 stack" icon="puzzle-piece">
+  <Card title="Teams building financial products" icon="puzzle-piece">
+    Add a Canton wallet to an existing backend, over HTTP or as a library.
   </Card>
 </CardGroup>
 
-## How partners can use it
+## Use cases
 
-Partners and institutions can embed C8 Enterprise Wallet into their own operational workflows. A typical lifecycle:
+### Treasury operations
 
-<Steps>
-  <Step title="Integrate Enterprise API">
-  </Step>
-  <Step title="Hold and move multi-asset balances">
-  </Step>
-  <Step title="Reconcile, audit, and report">
-  </Step>
-</Steps>
+One wallet holds the organization's accounts. Your systems read balances, send transfers, and read the transfer history for reconciliation.
 
-— all while staying inside the partner operational journey.
+**What you need:** the App with PostgreSQL. See [Get started](/enterprise-wallet/app/get-started).
 
-C8 Enterprise Wallet is the right fit when an institution needs compliant, multi-party custody on Canton but does **not** want to own private key management, policy engines, or direct ledger communication.
+### Mass payouts
 
-## Business value
+Your system queues transfers as orders. The App groups the orders of each sender into batches, submits them, and retries the ones that failed. An order is never paid twice.
 
-<Check>
-  C8 Enterprise Wallet helps institutions **operate Canton-enabled treasury and custody faster**, **reduce operational and compliance risk**, and **provide stakeholders with a trusted enterprise-grade wallet experience** backed by Cantor8 infrastructure.
-</Check>
+**What you need:** the App with [auto-batch](/enterprise-wallet/app/auto-batch).
 
-In short: it turns C8 Enterprise Wallet into a plug-in institutional custody layer for partner applications and treasury operations.
+### Accounts for clients or business units
+
+Each client, fund, or unit gets its own Canton party. All keys come from one mnemonic, so one backup covers every account.
+
+**What you need:** the App or the SDK. Your system decides who may use which account, since [a valid token can use every account](/enterprise-wallet/app/authentication#what-a-token-allows).
+
+### Payments that need several approvals
+
+Two or more officers, or your organization and a custodian, must sign before funds move. The Canton ledger enforces the rule, not the wallet's database.
+
+**What you need:** a multisig party. Start with [Multisig use cases](/multisig/common-use-cases), then [use it through the App](/multisig/enterprise-wallet/app) or [through the SDK](/multisig/enterprise-wallet/sdk-setup).
+
+### A wallet inside your own product
+
+Your service already has users, permissions, and a database. It needs wallet functions as code, and it needs to react when a transaction completes.
+
+**What you need:** the [SDK](/enterprise-wallet/sdk/overview).
+
+## Why it stands out
+
+- **Self-custody.** You generate the mnemonic, and keys stay in your infrastructure. Cantor8 cannot move or recover your funds.
+- **Direct to your participant.** The wallet needs no Cantor8 backend to hold, sign, or submit.
+- **Safe to retry.** Send the same command id again after a timeout or a crash. The wallet does not pay twice.
+- **Private.** Only the parties to a transaction see it. This comes from Canton, not from the application.
+- **Any token standard asset.** One API covers every CIP-56 token that you configure.
+
+## Getting help
+
+<Card title="Talk to the C8 team" icon="envelope" href="mailto:info@cantor8.tech">
+  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech) to get access or to discuss your setup.
+</Card>

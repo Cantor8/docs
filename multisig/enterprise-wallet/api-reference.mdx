@@ -1,0 +1,81 @@
+---
+title: "Multisig API reference"
+sidebarTitle: "SDK: API reference"
+description: "The multisig calls of the Enterprise Wallet SDK, and the errors to expect."
+icon: "code"
+---
+
+This page lists only what is specific to multisig. For everything else, see the [Enterprise Wallet SDK reference](/enterprise-wallet/sdk/api-reference).
+
+## Parties and proposals
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `proposeMultisigParty(hint, owners, signingThreshold, governanceThreshold, coHosts = Set.empty, confirmationThreshold = 1, signWith = Set.empty, home = None)` | `Proposal` | Propose a party. Held owners in `signWith` approve at once. With `home`, propose it at that wallet |
+| `approveProposal(proposalId, owner)` | `Proposal` | A held owner approves. The last approval submits |
+| `submitProposalSignatures(proposalId, owner, signatures: List[(String, String)])` | `Proposal` | Submit a foreign owner's hash and signature pairs, in base64 |
+| `signProposal(proposal, owner)` | `List[(String, String)]` | Sign only, for a party that another application hosts |
+| `rejectProposal(proposalId, owner, reason = None)` | `Proposal` | An owner turns it down |
+| `publishProposal(proposalId)` | `Proposal` | Submit a complete proposal again after a failure |
+| `proposeOwnerChange(partyId, add = Nil, remove = Nil, signingThreshold, governanceThreshold, signWith = Set.empty)` | `Proposal` | Change owners and thresholds |
+| `addMultisigParty(partyId)` | `PartyRecord` | Add a party that exists on the ledger |
+| `multisigParty(partyId)` | `Option[MultisigPartyStatus]` | A party or open proposal, with its owners, thresholds, approvals, and hosts |
+| `multisigPartiesOf(owner)` | `List[MultisigPartyStatus]` | The parties that an owner owns. Needs `trackOwnership` |
+| `proposal(id)` | `Option[Proposal]` | One proposal |
+| `proposalsOfParty(partyId)` | `List[Proposal]` | A party's creation and every change |
+| `pendingProposals(owners, since = None, limit = None)` | `List[OwnerProposal]` | Open proposals, with the hashes that each owner has to sign |
+| `heldOwners(owners: List[Owner])` | `List[Owner]` | Those owners whose keys are in this wallet |
+
+## Transactions
+
+`externalSubmit` and `externalSignAndExecute` take `signers`, the held owners who approve in the call. `externalExecute` takes `signatures`, at least one, from any owner.
+
+| Call | Returns | Purpose |
+| --- | --- | --- |
+| `rejectTransaction(partyId, hashB64, owner, reason = None)` | `TransactionRecord` | An owner turns a transaction down |
+| `pendingTransactions(owners, since = None, limit = None)` | `List[TransactionRecord]` | What any of the owners still has to sign or reject |
+| `transactionsOfParties(parties, filter = Pending, since = None, limit = None)` | `List[TransactionRecord]` | The parties' transactions, `Pending` or `All` |
+| `TokenStandard.checkTransaction(record)` | `TokenCommand` | What a transaction does |
+| `TokenStandard.automationCommand(record, margin = 10.minutes)` | `Option[TokenCommand]` | The same, but only for a routine command of an automation |
+
+```scala
+final case class OwnerSignature(signer: PartyId, signatureB64: String)
+final case class TransactionRecord(transaction: MultisigTransaction, intent: Option[PreparedSubmission])
+```
+
+`MultisigTransaction` comes from the multisig SDK. It has `id`, `partyId`, `preparedTransaction`, `preparedTransactionHash`, `hashingSchemeVersion`, `owners`, both thresholds, `signatures`, `rejections`, and `state`. Its helpers are `signers`, `missingSigners`, and `complete`.
+
+## Errors
+
+The status is what the [interconnect API](/enterprise-wallet/sdk/http-endpoints) returns.
+
+**From the wallet, as `WalletError`**
+
+| Error | Status | When |
+| --- | --- | --- |
+| `MultisigUnavailable` | 501 | The wallet was created without `multisig` |
+| `NotMultisig(partyId)` | 422 | `signers` given for a party that is not multisig |
+| `NotOwner(partyId, owner)` | 422 | The owner's key is not in this wallet, or it is not an owner of the party |
+| `NotExternal(partyId)` | 422 | `batchSend` from a multisig party, or a token call without `signers` on a remote one |
+| `NotHosted(partyId)` | 422 | `addMultisigParty` for a party that this participant does not host |
+
+**From the multisig SDK, as `MultisigError`**
+
+| Error | Status | When |
+| --- | --- | --- |
+| `InvalidRequest(reason)` | 400 | A hint, threshold, or number of owners outside the rules |
+| `NotAnOwner(partyId, owner)` | 403 | A signature or rejection from a party that is not an owner |
+| `UnknownParty(partyId)`, `UnknownTransaction(id)` | 404 | No multisig party, proposal, or transaction with that id |
+| `Conflict(id, reason, conflictsWith)` | 409 | Another open proposal, or the party changed since |
+| `Rejected(partyId, owner, reason)` | 409 | The proposal was rejected |
+| `Closed(partyId, state)` | 409 | The proposal was submitted, or failed |
+| `TransactionDone(id, state)` | 409 | The transaction is complete, rejected, or cancelled |
+| `NotPrimaryHost(partyId, participantUid)` | 409 | Only the primary host can submit the creation |
+| `NoOwnerKey(partyId)` | 422 | The owner has no Ed25519 root key on the synchronizer |
+| `RestrictedRootDelegation(partyId, restriction)` | 422 | The owner's root key may not sign everything that is needed |
+| `UnsupportedOwner(partyId, reason)` | 422 | An internal party or a multisig party as owner |
+| `UnsupportedParty(partyId, reason)` | 422 | The SDK cannot change this party |
+| `Tampered(partyId, reason)` | 422 | A proposal or key does not match what it claims to be |
+| `Unsigned(partyId, …)` | 422 | `publishProposal` before every signature is in |
+| `InvalidSignature(id, signer, reason)` | 422 | The signature does not match the owner's key |
+| `NotVisible(partyId, waitingFor)` | 503 | The party did not appear on the synchronizer in time |

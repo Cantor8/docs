@@ -1,18 +1,29 @@
 ---
 title: "HTTP endpoints"
-description: "The interconnect API the Enterprise Wallet SDK ships, for an application that serves it so other wallets can reach the parties it hosts."
+description: "Serve the interconnect API of the Enterprise Wallet SDK, so that other wallets can reach the parties you host."
 icon: "globe"
 ---
 
-The library runs no server, but it defines the HTTP endpoints that other wallets call at a party's home, as tapir endpoints with their OpenAPI definitions. An application that is a home for other wallets serves them with an interpreter of its choice. A keys-only wallet needs no server at all.
+A wallet that is the [home](/enterprise-wallet/sdk/remote-parties) of parties for other wallets has to serve an HTTP API to them. The SDK defines the endpoints, with [tapir](https://tapir.softwaremill.com). Your application serves them. A wallet that only holds keys does not need a server.
 
 <Info>
-  These endpoints are the **interconnect** between wallets. They are not a user-facing API: a valid token admits any call, and every call names its owner or signers explicitly. Put your own authorization in front of them if users reach them.
+  This API connects wallets with each other. It is not for your users: a valid token can make every call. If you want an HTTP API for your own systems, use the [Enterprise Wallet App](/enterprise-wallet/app/api-guide).
 </Info>
 
 ## Serve the API
 
-`InterconnectApi.serverEndpoints(wallet, validator, tokens)` gives the endpoints served by the wallet, for callers whose tokens the validator admits. The token endpoints are served when the wallet's `TokenStandard` is given. The events socket is apart, since it needs the bus and a websocket-capable interpreter.
+`InterconnectApi.serverEndpoints` returns the HTTP endpoints. Pass `tokens` to include the token calls. The events socket is separate, since it needs a server with websockets.
+
+The SDK does not bring a server. Add one to your build:
+
+```scala build.sbt
+libraryDependencies ++= Seq(
+  "com.softwaremill.sttp.tapir" %% "tapir-http4s-server" % "1.13.31",
+  "org.http4s"                  %% "http4s-ember-server" % "0.23.36",
+)
+```
+
+Then serve the endpoints:
 
 ```scala
 /** Serve the interconnect API and the events socket. */
@@ -33,11 +44,11 @@ def serve(wallet: EnterpriseWallet, events: WalletEventBus, tokens: TokenStandar
     .useForever
 ```
 
-`InterconnectApi.endpoints` and `InterconnectApi.webSocketEndpoints` are the definitions, for the OpenAPI and AsyncAPI documents your application generates.
+To generate OpenAPI and AsyncAPI documents, use the definitions in `InterconnectApi.endpoints` and `InterconnectApi.webSocketEndpoints`.
 
 ## Authentication
 
-`JwtValidator` from scala-commons checks that the bearer token is signed by a key of the configured JWKS, uses an accepted algorithm and type, names the audience, and is current. Nothing finer: a valid token may make any call.
+`JwtValidator` checks the bearer token's signature, algorithm, audience, and expiry:
 
 ```scala
 /** Tokens the home accepts: signed by a key of the IdP's JWKS, for this audience. */
@@ -56,12 +67,12 @@ def validator(client: Client[IO]): IO[JwtValidator] =
   ))
 ```
 
-Scope tokens to the home with `aud` and keep them short. Signatures are verified at the home against the owner's key on the synchronizer, so a stolen token lets an attacker prepare, list, and reject, not approve.
+Give the home its own audience, and keep token lifetimes short. Whoever steals a token can prepare, list, and reject, but cannot approve, since approving needs an owner's key.
 
 ## Rules every endpoint follows
 
-- **Base path** `/v1`, bearer token in `Authorization`.
-- **Local parties only.** The party an endpoint resolves to, from the path or from the proposal or transaction named, must be at home here. A remote one is refused with `NotLocal` (422) before the wallet is asked. So a forwarded call never travels further than the home, and two wallets that are each other's homes cannot loop.
+- **Base path** `/v1`, with a bearer token in `Authorization`.
+- **Local parties only.** The party must have its home here. Otherwise the call is refused with `NotLocal` (422).
 - **Owners and signers are named.** Nothing is taken from the token. `proposeMultisigParty` and `proposeOwnerChange` only propose: each owner approves in its own wallet, and its signatures arrive through `submitProposalSignatures`.
 - **Errors** come back as JSON with `code` and `message`. The status is the wallet error's: 404 for an unknown party, 409 for a conflict, 422 for a refused call, 501 when the wallet has no multisig SDK, 502 when a home is unreachable.
 
@@ -108,7 +119,7 @@ The propose request carries `hint`, `owners`, `signingThreshold`, `governanceThr
 
 ### Tokens
 
-Served when the wallet's token standard is given. These three generic endpoints carry every token write of a remote party: the home prepares, the calling wallet signs, the home executes or releases.
+These exist only when you pass `tokens`. They carry every token call of a remote party: the home prepares, the calling wallet signs, and the home sends.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -118,13 +129,13 @@ Served when the wallet's token standard is given. These three generic endpoints 
 
 ### Events socket
 
-`GET /v1/events?party=…&owner=…&since=…` opens a websocket. Once open, it subscribes to the bus for the parties and owners, sends the parties' multisig transactions and completions and the owners' pending proposals written at or after `since`, ordered by time, then the live events as they come. Each listing can take its own start with `transactionsSince`, `completionsSince`, and `proposalsSince`.
+`GET /v1/events?party=…&owner=…&since=…` opens a websocket. It first sends what changed since `since`, then each new event as it happens. To start each kind of event at its own time, use `transactionsSince`, `completionsSince`, and `proposalsSince`.
 
-A proposal goes to its approvers only, listed or live, and live only when its party is local here, so two wallets reading each other's sockets do not pass it back and forth. On an error the socket sends a frame with `status`, `code`, and `message`, then closes: with 1013 when the subscriber fell behind, and 1008 when the token expired. The caller opens it again from its cursors.
+On an error, the socket sends a frame with `status`, `code`, and `message`, then closes: with 1013 when the subscriber fell behind, and with 1008 when the token expired. Open it again to continue. `trackRemoteEvents` does this for you.
 
 ## Calling the API
 
-`InterconnectApiClient(client, baseUri, tokens)` is the client of the API, one method per endpoint. The interconnect makes one per home. Your application rarely calls it directly: the `home` argument of `proposeMultisigParty` takes one, so a keys-only wallet can propose a party at a named home.
+The interconnect calls the API for you. You need `InterconnectApiClient` yourself only to propose a multisig party at a home, as the `home` argument of `proposeMultisigParty`:
 
 ```scala
 /** The home's API client, for proposing there. */

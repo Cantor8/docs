@@ -1,6 +1,6 @@
 ---
 title: "API reference"
-description: "Every public call and type of the Multisig SDK at version 0.4.0."
+description: "Every public call and type of the Multisig SDK at version 0.5.0."
 icon: "code"
 ---
 
@@ -52,6 +52,7 @@ final case class ConnectedSynchronizer(alias: String, id: String)
 | Call | Returns | Purpose |
 | --- | --- | --- |
 | `addSignatures(partyId, preparedTransaction, hashingSchemeVersion, signatures: List[PartySignature])` | `TransactionNotified[SignatureSet]` | Verify and record owners' signatures |
+| `recordTransaction(partyId, preparedTransaction, hashingSchemeVersion)` | `TransactionNotified[SignatureSet]` | Record a transaction without a signature, for its owners to sign |
 | `rejectTransaction(id, owner: String, reason = None)` | `TransactionNotified[MultisigTransaction]` | An owner (party id) turns it down |
 | `cancelTransaction(id, reason = None)` | `TransactionNotified[MultisigTransaction]` | The application gives an incomplete transaction up |
 | `transactionsByOwner(owner: String, includeDone = false, since = None, limit = None)` | `List[MultisigTransaction]` | What an owner still has to act on |
@@ -139,6 +140,7 @@ final case class TransactionNotification(
   action: TransactionAction, transaction: MultisigTransaction, previous: Option[MultisigTransaction],
 )
 enum TransactionAction:
+  case Record
   case Sign(signers: List[String]), Reject(owner: String, reason: Option[String]), Cancel(reason: Option[String])
 
 enum OwnershipEvent:

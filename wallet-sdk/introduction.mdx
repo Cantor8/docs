@@ -1,17 +1,43 @@
 ---
-title: "Cantor8 Wallet SDK"
+title: "C8 Wallet & dApps"
 sidebarTitle: "Introduction"
-description: "Lightweight SDK for integrating the C8 Wallet into dApps on Canton."
-icon: "wallet"
+description: "Connect your dApp to C8 Wallet, so that its users can sign in, approve, and send with the wallet they already have."
+icon: "/images/c8-wallet.svg"
 ---
 
-C8 Wallet SDK is built for DeFi applications running on the Canton network that need a ready-made wallet layer. It connects your dApp to the C8 Wallet through a secure popup and `postMessage` channel, handling auth, account resolution, transfer submission, and status polling out of the box.
+[C8 Wallet](https://wallet.cantor8.tech) is Cantor8's wallet app for people who hold assets on Canton. The **C8 Wallet SDK** connects your dApp to it. Your users click **Connect**, approve in C8 Wallet, and stay in your dApp.
+
+The SDK is an npm package, [`@cantor8/wallet-connect-sdk`](https://www.npmjs.com/package/@cantor8/wallet-connect-sdk), that runs in the browser. Your dApp never sees a key.
+
+<Info>
+  Do you want to **run your own wallet**, with your own keys, on your own servers? That is a different product: [Enterprise Wallet](/enterprise-wallet/introduction).
+</Info>
+
+## What your dApp can do
+
+- Connect a user's C8 Wallet accounts.
+- Read their balances, active contracts, and ledger updates.
+- Ask them to approve a transfer, sign a message, or run your own Daml commands.
+- Follow a transaction until it is final.
 
 ## How it works
 
-At the core of the SDK is `C8WalletProvider`. It owns the full wallet lifecycle — connection, instrument and account resolution, transfer submission, and status polling — so dApp developers don't have to deal with Canton-specific cryptography or direct ledger communication.
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant D as Your dApp
+  participant W as C8 Wallet popup
+  participant C as Canton
+  U->>D: Click Connect or Send
+  D->>W: Open the popup with the request
+  U->>W: Review and approve
+  W->>C: Sign and submit
+  W-->>D: Result
+```
 
-All wallet interaction happens in a separate, secure popup window and communicates with your dApp through the browser's native `postMessage` API, keeping signing keys isolated from the application context.
+You work with one class, `C8WalletProvider`. It opens the wallet popup, passes your request to it through the browser's `postMessage`, and gives you the result. Approval and signing happen in the popup, so keys stay in the wallet.
+
+## Next
 
 <CardGroup cols={2}>
   <Card title="Quick start" icon="rocket" href="/wallet-sdk/quick-start">
@@ -19,14 +45,14 @@ All wallet interaction happens in a separate, secure popup window and communicat
   </Card>
 
   <Card title="Core concepts" icon="book-open" href="/wallet-sdk/core-concepts">
-    Learn about parties, instruments, and the popup architecture.
+    Learn about parties, instruments, and the popup.
   </Card>
 
   <Card title="API reference" icon="code" href="/wallet-sdk/api-reference">
-    Full reference for C8WalletProvider methods.
+    Every method of `C8WalletProvider`.
   </Card>
 
   <Card title="Events" icon="bolt" href="/wallet-sdk/events">
-    Subscribe to wallet and transaction lifecycle events.
+    Follow wallet and transaction changes.
   </Card>
 </CardGroup>

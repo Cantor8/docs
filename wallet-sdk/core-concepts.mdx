@@ -45,6 +45,8 @@ type AccountInfoPayload = {
   validator: {
     id: string;
     name: string;
+    scannerApiUrl?: string;
+    backendApiUrl?: string;
   };
   holdings: AccountInfoHolding[];
 };

@@ -1,0 +1,71 @@
+---
+title: "Storage"
+description: "Implement WalletStore on your database: what it keeps, and what each operation has to guarantee."
+icon: "database"
+---
+
+The SDK keeps nothing itself. It reads and writes through `WalletStore`, a trait that you implement on your database. PostgreSQL is a good fit, and the trait's Scaladoc describes the PostgreSQL version of each operation.
+
+`InMemoryWalletStore` is included for tests and local runs. It loses everything on restart.
+
+<Tip>
+  The [Enterprise Wallet App](/enterprise-wallet/app/get-started) comes with a finished PostgreSQL store. If you do not want to write one, start there.
+</Tip>
+
+## What it keeps
+
+| Data | Methods | Notes |
+| --- | --- | --- |
+| Keys | `putKey`, `putKeyIfAbsent`, `getKey`, `getKeyByNamespace` | **Secret.** Encrypt them |
+| Parties | `getParty`, `listParties`, `modifyParty` | One record per party |
+| Prepare log | `logPrepared`, `listPrepared`, `listPreparedByHash` | Only grows |
+| Execute log | `logExecuted`, `claimBatchExecution`, `listExecuted`, `listUnresolved` | Only grows |
+| Completions | `logCompletion`, `lastCompletionOffset`, `lastCompletionRecordTime`, `listCompletions`, `listCompletionsByUpdate`, `listCompletionsOf` | How each command ended, and how far the stream has read |
+| Reservations | `reserve`, `release`, `reserved` | Holdings that commands in flight use |
+| Cursors | `getCursor`, `putCursor` | Only for [remote parties](/enterprise-wallet/sdk/remote-parties) |
+
+## What must be atomic
+
+Three operations protect funds. Each must be one atomic step, also when several instances share the database:
+
+<AccordionGroup>
+  <Accordion title="reserve: all or nothing">
+    Reserves holdings for a command. If another command already holds one of them, it returns `false` and reserves none.
+
+    If this is wrong, two transfers can pick the same holdings, and one of them fails.
+  </Accordion>
+
+  <Accordion title="modifyParty: read, change, and write one party">
+    Two calls on the same party must not overwrite each other, also when the party does not exist yet. `SELECT ... FOR UPDATE` alone does not lock a missing row. Take an advisory lock on the party id first.
+  </Accordion>
+
+  <Accordion title="claimBatchExecution: only the first caller wins">
+    Records that a batch is about to be sent, only if nobody else recorded it since. It returns `false` otherwise.
+
+    If this is wrong, two instances can send the same batch at the same time.
+  </Accordion>
+</AccordionGroup>
+
+## Protect the keys
+
+A `StoredKey` holds the seed of a private key. Whoever reads it can move that party's funds.
+
+- Encrypt keys before you write them, with a key that is not in the same database.
+- Back up the encryption key apart from the database.
+- Keep the mnemonic as well. It restores the keys, but not the list of parties.
+
+## Indexes that matter
+
+| Query | Index |
+| --- | --- |
+| `getKeyByNamespace` | A unique column for the key's fingerprint |
+| `lastCompletionOffset` | Migration id and offset, together |
+| `listCompletionsByUpdate` | The update id |
+| `listCompletionsOf` | The acting parties and the time of logging |
+| `listPreparedByHash` | The transaction hash |
+| `listUnresolved` | The execute log's maximum record time, and each log's hash |
+| `reserve` | A unique key on the contract id |
+
+## Multisig stores
+
+Multisig adds three stores of its own, for proposals, transactions, and ownership. See [Multisig SDK storage](/multisig/multisig-sdk/storage).

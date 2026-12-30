@@ -25,7 +25,7 @@ c8.on('txChanged',      (e) => { /* ... */ });
 </ResponseField>
 
 <ResponseField name="txInitiated" type="event">
-  Fires when a transaction request is initiated. Payload: `{ txId?: string, meta?: Json }`.
+  Fires when a transaction request is initiated. Payload: `{ txId?: string, partyId?: string, meta?: Json }`.
 </ResponseField>
 
 <ResponseField name="txChanged" type="event">

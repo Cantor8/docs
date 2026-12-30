@@ -1,0 +1,83 @@
+---
+title: "Authentication"
+description: "Protect the Enterprise Wallet App with your identity provider, and understand what a valid token allows."
+icon: "key"
+---
+
+The App checks an OIDC access token on every API call. Your identity provider issues the tokens. The App only verifies them.
+
+`/health` and `/docs` need no token.
+
+## Choose a provider
+
+Set `AUTH_TYPE`, then the settings of that provider:
+
+<Tabs>
+  <Tab title="Auth0">
+    ```bash .env
+    AUTH_TYPE=auth0
+    IDP_BASE_URL=https://your-tenant.eu.auth0.com
+    AUTH_AUDIENCE=enterprise-wallet
+    AUTH_ALGOS=RS256
+    ```
+  </Tab>
+
+  <Tab title="Keycloak">
+    ```bash .env
+    AUTH_TYPE=keycloak
+    IDP_BASE_URL=https://keycloak.example.com
+    AUTH_REALM=my-realm
+    AUTH_AUDIENCE=enterprise-wallet
+    AUTH_ALGOS=RS256
+    ```
+  </Tab>
+
+  <Tab title="Another provider">
+    ```bash .env
+    AUTH_TYPE=custom
+    JWKS_URL=https://idp.example.com/.well-known/jwks.json
+    AUTH_AUDIENCE=enterprise-wallet
+    AUTH_ALGOS=RS256
+    ```
+  </Tab>
+
+  <Tab title="None">
+    ```bash .env
+    AUTH_TYPE=noop
+    ```
+
+    <Warning>
+      `noop` turns authentication off. Anyone who reaches the port can move funds. Use it only for local trials.
+    </Warning>
+  </Tab>
+</Tabs>
+
+| Variable | Meaning |
+| --- | --- |
+| `AUTH_AUDIENCE` | The `aud` claim that the token must have |
+| `AUTH_ALGOS` | The signing algorithms to accept, separated by commas: `RS256`, `RS384`, `RS512`, `ES256`, `ES384`, `ES512`, `EdDSA`, `Ed25519` |
+
+Then send the token with each call:
+
+```bash
+curl https://wallet.example.com/api/v1/accounts \
+  -H "Authorization: Bearer <token>"
+```
+
+## What a token allows
+
+<Warning>
+  A valid token can call every route for every account in the wallet. The App has no roles and no permissions per account.
+</Warning>
+
+This has three consequences:
+
+- **Give tokens to services, not to end users.** Put your own backend in front of the App, and let it decide who may do what.
+- **Separate clients that must not reach each other's accounts.** Run one App instance with its own database and mnemonic for each.
+- **Place multisig owners with care.** A caller can approve as any owner whose key this wallet holds. The threshold protects you from the wallet's own callers only when the owners' keys are in different wallets. See [Who can approve](/multisig/enterprise-wallet/app#who-can-approve).
+
+## How tokens are checked
+
+The App verifies the token's signature against your provider's public keys (JWKS), then its audience, algorithm, and expiry. It caches both the keys and the verified tokens in memory, so most calls do not reach your provider. When a token names a key that the App does not know, it fetches the keys again. Key rotation needs no restart.
+
+A verified token stays valid in the cache until it expires. Keep token lifetimes short, since revoking one at your provider does not take effect before then.

@@ -4,7 +4,11 @@ description: "Add the Multisig SDK to an sbt build and build it on your particip
 icon: "download"
 ---
 
-Use the Multisig SDK on its own when your application is not a wallet built on the Enterprise Wallet SDK: a standalone service, a custody platform with its own transaction pipeline, or a special setup. The SDK handles everything that is multisig-specific and nothing else.
+Use the Multisig SDK on its own when you already have your own wallet code, such as a custody platform with its own transaction pipeline. It handles what is specific to multisig, and nothing else.
+
+<Tip>
+  Most teams do not need this library directly. The [Enterprise Wallet App](/multisig/enterprise-wallet/app) and the [Enterprise Wallet SDK](/multisig/enterprise-wallet/sdk-setup) include it, and also prepare, sign, and send transactions.
+</Tip>
 
 | The SDK does | Your application does |
 | --- | --- |
@@ -32,10 +36,10 @@ credentials += Credentials(
   "GitHub Package Registry", "maven.pkg.github.com", "token", sys.env("GITHUB_TOKEN"),
 )
 
-libraryDependencies += "tech.cantor8" %% "multisig-sdk" % "0.4.0"
+libraryDependencies += "tech.cantor8" %% "multisig-sdk" % "0.5.0"
 ```
 
-The SDK brings three scala-commons modules at the same version: `commons-canton-admin` for the Admin API client, `commons-canton-tx` for Canton's hashes, and `commons-keys` for Ed25519 keys.
+The SDK brings three scala-commons modules: `commons-canton-admin` for the Admin API client, `commons-canton-tx` for Canton's hashes, and `commons-keys` for Ed25519 keys.
 
 ## Build the SDK
 

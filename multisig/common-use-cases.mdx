@@ -36,19 +36,19 @@ This replaces two weaker patterns: one key that several people can reach, and an
 
 All N owner keys belong to officers of one institution and are held in one wallet. The party is M of N. Your application decides who approves, through its own UI or policy engine, and signs with the approving officers' keys. The ledger enforces M of N even if the application is compromised short of M keys.
 
-**What you need:** one application with the Enterprise Wallet SDK, next to one participant. See [single application, single participant](/multisig/deployment-topologies#single-application-single-participant).
+**What you need:** one [Enterprise Wallet App](/multisig/enterprise-wallet/app), or your own service with the Enterprise Wallet SDK, next to one participant. See [single application, single participant](/multisig/deployment-topologies#single-application-single-participant).
 
 ### Co-custody
 
 Some owners are your officers, held in your wallet. One owner is **foreign**: a custodian, a client, or a partner whose key lives in its own wallet, possibly on another participant. Its signatures arrive as JSON and are verified against the key published on the synchronizer.
 
-**What you need:** your wallet hosts the party and reaches the foreign owner through your own channel, or through a wallet interconnect if the foreign owner also runs the Enterprise Wallet SDK. See [held and foreign owners](/multisig/concepts#held-and-foreign-owners).
+**What you need:** your wallet hosts the party, and you exchange signatures with the foreign owner through your own channel. Both the App and the SDK support this. If both sides build on the SDK, their wallets can also connect [directly](/enterprise-wallet/sdk/remote-parties). See [held and foreign owners](/multisig/concepts#held-and-foreign-owners).
 
 ### Co-signer for another organization's party
 
 Another application created and hosts the party, for example a client escrow or a recovery arrangement. Your wallet holds one owner's key. It reviews each proposal and transaction, signs, and returns the signature. It never prepares transactions for that party.
 
-**What you need:** a wallet that holds the key. With an interconnect it finds the party's home and forwards every call there. See [dedicated multisig home](/multisig/deployment-topologies#dedicated-multisig-home-and-keys-only-wallets).
+**What you need:** a wallet that holds the key. A wallet built with the SDK can connect to the party's home and forward every call there. See [dedicated multisig home](/multisig/deployment-topologies#dedicated-multisig-home-and-keys-only-wallets).
 
 ### Governance
 
@@ -67,7 +67,7 @@ Several instances of the application run behind one URL, or several applications
 - **Private.** A multisig party's transactions are as private as any Canton transaction. Owners see what they sign; nobody else sees that the party is multisig.
 - **No contract to deploy.** The threshold lives in the party's topology, not in Daml code. Any Daml workflow works with a multisig party as with any other party.
 - **Owners across organizations.** Owners can be hosted on different participants run by different operators. Only signatures travel between them.
-- **Any asset.** Token standard transfers, swaps, batches, and the USDC bridge all work through the same calls, with the owners' signatures where one key used to sign.
+- **Any asset.** Token standard transfers and the USDC bridge work through the same calls as for any other party. The owners' signatures take the place of the single one. See [Limitations](/multisig/limitations#not-supported-yet) for the few calls that do not support it.
 
 ## Getting help
 

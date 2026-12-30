@@ -1,0 +1,123 @@
+---
+title: "Events"
+description: "Learn from the wallet what changed: subscribe to events, react to them, and connect them to a message broker."
+icon: "bell"
+---
+
+The wallet publishes an event on the `WalletEventBus` each time something changes. Your application subscribes and reacts. For example, it tells a user that a payment went through, or asks an owner to approve a multisig transaction.
+
+## The events
+
+| Event | When | Carries |
+| --- | --- | --- |
+| `Completed(completion)` | A command ended | The completion, and what was asked |
+| `TransactionChanged(record, step, at)` | A [multisig transaction](/multisig/enterprise-wallet/transactions) was recorded, signed, sent, rejected, or cancelled | The transaction, and the step: `Record`, `Sign`, `Sent`, `Reject`, or `Cancel` |
+| `ProposalChanged(proposal, action, at)` | A [multisig proposal](/multisig/enterprise-wallet/parties) was created, signed, published, or rejected | The proposal, and the action |
+
+If you do not use multisig, `Completed` is the only event you get. `step` and `action` are empty on events that come from [another wallet](/enterprise-wallet/sdk/remote-parties).
+
+Each event carries the full state after the change, not only the difference. The same event can arrive more than once, so write reactions that are safe to repeat.
+
+## Subscribe
+
+`subscribe` gives you the events of the parties you name, from that moment on:
+
+```scala
+def logCompletions(wallet: EnterpriseWallet, parties: Set[PartyId]): IO[Unit] =
+  wallet.events.subscribe(parties).use { live =>
+    live.collect { case WalletEvent.Completed(c) => c.record.completion }.unNone
+      .evalMap(c => IO.println(s"${c.commandId} ended: ${c.status}"))
+      .compile.drain
+  }
+```
+
+### With multisig owners
+
+Pass `owners` to also get the proposals that those owners have to approve. `heldOwners` tells you which owners' keys are in this wallet, so you know whether to ask someone here or to notify someone elsewhere.
+
+```scala
+/** Ask held owners to approve, and tell foreign owners, as transactions and proposals change. */
+def notifyOwners(wallet: EnterpriseWallet, parties: Set[PartyId], owners: Set[PartyId]): IO[Unit] =
+  wallet.events.subscribe(parties, owners).use { live =>
+    live.evalMap {
+      case WalletEvent.TransactionChanged(record, step, at) =>
+        for
+          held <- wallet.heldOwners(record.transaction.missingSigners)
+          _    <- IO.println(s"ask ${held.map(_.partyId)} to sign ${record.transaction.id}; step $step")
+        yield ()
+      case WalletEvent.ProposalChanged(proposal, action, at) =>
+        wallet.heldOwners(proposal.approvers.filterNot(o => proposal.signedBy(o.namespace)))
+          .flatMap(held => IO.println(s"ask ${held.map(_.partyId)} to approve ${proposal.id}"))
+      case WalletEvent.Completed(completion) =>
+        IO.println(completion.record.completion.map(c => s"${c.commandId} ended: ${c.status}"))
+    }.compile.drain
+  }
+```
+
+<Warning>
+  The wallet never signs because of an event. Run your approval process first. Then call `externalSignAndExecute` or `approveProposal`, and name the owner who approved.
+</Warning>
+
+## Falling behind
+
+Each subscriber has a queue of `maxQueued` events. When it is full, the subscription fails with `WalletError.SubscriberBehind`.
+
+`follow` handles this for you. It subscribes again, and first reads what you missed from the wallet's listings. Some events can come twice.
+
+```scala
+/** Like `subscribe`, but reads back what it missed after falling behind. */
+def notifyOwnersResilient(wallet: EnterpriseWallet, parties: Set[PartyId], owners: Set[PartyId])
+  : Stream[IO, WalletEvent] =
+  wallet.events.follow(parties, owners, lag = 10.seconds) { since =>
+    for
+      transactions <- wallet.transactionsOfParties(parties, TransactionFilter.All, Some(since))
+      proposals    <- wallet.pendingProposals(owners, Some(since))
+      completions  <- wallet.completionsOf(parties, Some(since))
+    yield transactions.map(t => WalletEvent.TransactionChanged(t, None, t.transaction.updatedAt)) ++
+      proposals.map(p => WalletEvent.ProposalChanged(p.proposal, None, p.proposal.updatedAt)) ++
+      completions.map(WalletEvent.Completed(_))
+  }
+```
+
+## Built-in reactions
+
+- `TokenStandard.react()` frees the holdings that a finished command had reserved. Run it next to `trackCompletions`.
+- `TokenStandard.checkTransaction(record)` tells you what a multisig transaction does, before an owner signs it. See [Review what is pending](/multisig/enterprise-wallet/transactions#review-what-is-pending).
+
+## Remote parties
+
+Run `trackRemoteEvents` to also get the events of parties that another wallet hosts. See [Remote parties](/enterprise-wallet/sdk/remote-parties#events-from-the-homes).
+
+## Several instances
+
+The in-memory bus works within one process. If you run several instances, implement `WalletEventBus` on something they share, such as PostgreSQL `LISTEN/NOTIFY` or Kafka. `publish` must never fail and never wait.
+
+## Connect a message broker
+
+The SDK does not talk to a broker, but you can add one in a few lines. `WalletEvent` has a JSON codec in `cantor8.enterprisewallet.http.Codecs`.
+
+**Send events to a topic** by wrapping the bus. `send` must hand the message over without waiting for the broker:
+
+```scala
+import cantor8.enterprisewallet.http.Codecs.given
+
+/** A bus that also sends every event to a topic, as JSON. */
+def topicBus(inner: WalletEventBus, send: String => IO[Unit]): WalletEventBus = new WalletEventBus:
+  def publish(event: WalletEvent): IO[Unit] =
+    inner.publish(event) <* send(event.asJson.noSpaces).attempt.void
+  def subscribe(parties: Set[PartyId], owners: Set[PartyId]): Resource[IO, Stream[IO, WalletEvent]] =
+    inner.subscribe(parties, owners)
+  def subscribeAll: Resource[IO, Stream[IO, WalletEvent]] = inner.subscribeAll
+```
+
+**Read events from a topic** by publishing them into the inner bus. If you used the wrapped one, each event would go back to the topic.
+
+```scala
+/** An event read from a topic goes into the inner bus. */
+def fromTopic(inner: WalletEventBus, message: String): IO[Unit] =
+  IO.fromEither(decode[WalletEvent](message)).flatMap(inner.publish)
+```
+
+## What is not included
+
+The SDK has no webhooks and no permanent event log, and it does not send emails or push messages. Build those on top of the events.

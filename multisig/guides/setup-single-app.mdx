@@ -5,6 +5,10 @@ description: "Wire one application with the Enterprise Wallet SDK and multisig n
 icon: "building"
 ---
 
+<Tip>
+  The [Enterprise Wallet App](/multisig/enterprise-wallet/app) is this setup, ready-made. Follow this guide only if you build your own service.
+</Tip>
+
 This guide assembles the [single application, single participant](/multisig/deployment-topologies#single-application-single-participant) topology: one service that holds the officers' keys, hosts the multisig parties, and takes a foreign owner's signatures when there is one.
 
 ## Before you begin
@@ -14,7 +18,7 @@ You need:
 - A Canton 3.6 participant with its JSON Ledger API and Admin API reachable from the service, and tokens for both.
 - A ledger user with `CanExecuteAs` on the parties the service operates and `CanReadAsAnyParty` for completions.
 - A database for the wallet store and the three multisig stores. The in-memory stores are for local runs only.
-- The dependencies from [Installation](/multisig/enterprise-wallet-sdk/installation).
+- The dependencies from [Installation](/enterprise-wallet/sdk/installation).
 
 ## Steps
 
@@ -24,11 +28,11 @@ You need:
   </Step>
 
   <Step title="Build the multisig SDK and the wallet">
-    Build `MultisigSdk` on the Admin API and the stores, and pass it to `EnterpriseWallet`. The complete skeleton is on the [installation page](/multisig/enterprise-wallet-sdk/installation#wire-multisig-into-the-wallet). Leave `interconnect` out: every party is local.
+    Build `MultisigSdk` on the Admin API and the stores, and pass it to `EnterpriseWallet`. Start from the [complete program](/enterprise-wallet/sdk/installation#create-a-wallet), and [add multisig](/multisig/enterprise-wallet/sdk-setup) to it. Leave `interconnect` out: every party is local.
   </Step>
 
   <Step title="Run the streams">
-    Start `trackParties`, `trackCompletions`, `settleExpired`, `trackOwnership`, and `TokenStandard.react`, one of each, and restart each when it fails. The skeleton runs them in parallel with `parSequence_`.
+    Start `trackParties`, `trackCompletions`, `settleExpired`, `trackOwnership`, and `TokenStandard.react`, one of each, and restart each when it fails. See [Run the streams](/enterprise-wallet/sdk/transactions#run-the-streams).
   </Step>
 
   <Step title="Derive the officers' keys and create their parties">
@@ -47,7 +51,7 @@ You need:
   </Step>
 
   <Step title="Propose the multisig party">
-    With all owners held, `signWith` every owner and the party is created in one call. With a foreign owner, `signWith` the held ones and send the proposal to the foreign owner's wallet. See [Parties](/multisig/enterprise-wallet-sdk/parties).
+    With all owners held, `signWith` every owner and the party is created in one call. With a foreign owner, `signWith` the held ones and send the proposal to the foreign owner's wallet. See [Parties](/multisig/enterprise-wallet/parties).
 
     ```scala
     wallet.proposeMultisigParty(
@@ -58,11 +62,11 @@ You need:
   </Step>
 
   <Step title="Subscribe to events">
-    Subscribe by party and owner to learn when a held owner has something to approve, or when a foreign owner's signature arrived. Wire your approval process to `approveProposal` and `externalSignAndExecute`. See [Events](/multisig/enterprise-wallet-sdk/events).
+    Subscribe by party and owner to learn when a held owner has something to approve, or when a foreign owner's signature arrived. Wire your approval process to `approveProposal` and `externalSignAndExecute`. See [Events](/enterprise-wallet/sdk/events).
   </Step>
 
   <Step title="Transact">
-    Use `externalSubmit` with the approving held owners as `signers`, or `TokenStandard.transfer` with the same. With a foreign owner, prepare with a long maximum record time and execute once per approval. See [Transactions](/multisig/enterprise-wallet-sdk/transactions).
+    Use `externalSubmit` with the approving held owners as `signers`, or `TokenStandard.transfer` with the same. With a foreign owner, prepare with a long maximum record time and execute once per approval. See [Transactions](/multisig/enterprise-wallet/transactions).
   </Step>
 </Steps>
 

@@ -1,0 +1,71 @@
+---
+title: "Enterprise Wallet SDK"
+sidebarTitle: "Overview"
+description: "What the Enterprise Wallet SDK is, the parts it consists of, and what your application provides."
+icon: "cube"
+---
+
+The Enterprise Wallet SDK is a Scala 3 library for wallet services on Canton. It derives keys, creates parties, signs and submits transactions, tracks how they end, and works with CIP-56 tokens.
+
+It is a library, not a service. It has no server and no database. Your application wraps it, stores its data, and decides who may do what. If you want a ready-made service instead, use the [Enterprise Wallet App](/enterprise-wallet/app/get-started), which is built on this SDK.
+
+## The main parts
+
+| Part | What it does |
+| --- | --- |
+| `EnterpriseWallet` | Keys, parties, transactions, and completions |
+| `TokenStandard` | Balances, transfers, batches, preapprovals, history, and the USDC bridge |
+| `WalletStore` | Everything the wallet keeps. You implement it on your database |
+| `WalletEventBus` | Tells your code what changed |
+| `MultisigSdk` | Optional. Enables [multisig parties](/multisig/introduction) |
+| `Interconnect` | Optional. Reaches parties that another wallet hosts |
+
+```mermaid
+flowchart LR
+  subgraph app["Your application"]
+    logic["Your API and approval logic"]
+    tokens["TokenStandard"]
+    wallet["EnterpriseWallet"]
+    logic --> tokens --> wallet
+    logic --> wallet
+  end
+  wallet --> store[("WalletStore<br/>your database")]
+  wallet --> node["Your Canton participant"]
+  tokens --> reg["Token registries"]
+```
+
+## What your application does
+
+The SDK leaves these parts to you:
+
+- **Storage.** Implement [`WalletStore`](/enterprise-wallet/sdk/storage) and encrypt the keys.
+- **Authorization.** The SDK signs when you call it. It does not check who asked.
+- **Background streams.** The SDK starts nothing by itself. [Run its streams](/enterprise-wallet/sdk/transactions#run-the-streams) and restart them when they fail.
+- **Notifications.** [Subscribe to events](/enterprise-wallet/sdk/events), and send the emails or messages that your users need.
+
+## Rules that hold everywhere
+
+- **Calls return `IO`.** The SDK uses Cats Effect. Errors are raised in `IO`, as `WalletError`.
+- **You name every command.** Each write takes a `commandId` that you choose. Repeat a call with the same id after a timeout or a crash, and it does not pay twice.
+- **Submitted is not done.** A write returns when the participant takes the command. The [completion](/enterprise-wallet/sdk/transactions#learn-how-a-command-ended) tells you how it ended.
+- **Transactions are checked before signing.** The wallet compares what the participant prepared with what you asked for, and refuses to sign anything else.
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/enterprise-wallet/sdk/installation">
+    Add the library and build a wallet.
+  </Card>
+
+  <Card title="Keys and parties" icon="users" href="/enterprise-wallet/sdk/parties">
+    Derive a key and create a party.
+  </Card>
+
+  <Card title="Transactions" icon="right-left" href="/enterprise-wallet/sdk/transactions">
+    Submit Daml commands and follow them.
+  </Card>
+
+  <Card title="Tokens" icon="coins" href="/enterprise-wallet/sdk/tokens">
+    Balances, transfers, and everything else CIP-56.
+  </Card>
+</CardGroup>

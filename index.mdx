@@ -1,52 +1,61 @@
 ---
 title: "About Cantor8"
-description: "Enterprise-grade infrastructure for the Canton Network — developer documentation."
+description: "Developer documentation for Cantor8's products on the Canton Network."
 icon: "circle-info"
 ---
 
-**Cantor8** delivers a unified infrastructure layer for institutions operating on the [Canton Network](https://www.canton.network/) — combining asset issuance, custody, and execution within a single configurable system.
-
-Each component is modular and built for control, letting institutions define their own workflows, permissions, and execution logic while integrating with existing financial systems.
+**Cantor8** builds infrastructure for the [Canton Network](https://www.canton.network/): wallets, token issuance, and validators. Each product works on its own, and they work together.
 
 ## Explore our products
 
-Choose a product to explore its documentation, integration guides, and operational setup.
-
 <CardGroup cols={2}>
-  <Card title="Wallet SDK" icon="plug" href="/wallet-sdk/introduction">
-    Embed Canton wallet connectivity into your dApp.
+  <Card title="C8 Wallet & dApps" icon="/images/c8-wallet.svg" href="/wallet-sdk/introduction">
+    Let users of C8 Wallet connect to your dApp, approve, and sign.
   </Card>
 
   <Card title="Enterprise Wallet" icon="building-columns" href="/enterprise-wallet/introduction">
-    Self-custody wallet service for institutional operations.
+    Run your own Canton wallet, with your own keys. Use the ready-made App, or build with the SDK.
   </Card>
 
   <Card title="Token Factory" icon="coins" href="/token-factory/introduction">
-    Compliant token issuance, registry, and lifecycle controls.
+    Issue a token, and control minting, burning, pausing, and freezing.
   </Card>
 
   <Card title="Validator as a Service" icon="server" href="/validator-as-a-service/introduction">
-    Managed Canton validator setup, registration, monitoring, and ongoing operations.
+    Get a Canton validator that Cantor8 sets up, monitors, and operates.
+  </Card>
+
+  <Card title="Multisig" icon="signature" href="/multisig/introduction">
+    Require several owners to approve a party's transactions. Works with Enterprise Wallet, or on its own. In beta.
   </Card>
 </CardGroup>
 
+## Which wallet do you need?
+
+Two of these products are wallets, and they solve different problems.
+
+| | C8 Wallet & dApps | Enterprise Wallet |
+| --- | --- | --- |
+| Who holds the keys | Your users, in C8 Wallet | You, on your servers |
+| Who approves | The user, in a popup | Your systems, through an API |
+| What you add | An npm package in your web app | A service next to your Canton participant |
+| Typical use | A dApp that people sign in to | Treasury, payouts, custody |
+
 ## Where it fits
 
-Cantor8 is built for real-world financial workflows. The same infrastructure powers:
-
-- **Tokenised assets** — issuance and lifecycle of digital securities and RWAs with compliance baked into the smart contract layer.
-- **Treasury operations** — private movement of funds across systems, counterparties, and jurisdictions.
-- **Payments & payroll** — automated distribution of digital assets across employees, partners, and entities.
-- **Trading & settlement** — high-performance asset exchange with deterministic execution and final settlement.
+- **Tokenised assets:** issue and manage digital securities and real-world assets.
+- **Treasury operations:** hold and move funds between your own accounts and your counterparties.
+- **Payments and payroll:** pay many recipients in one transaction.
+- **Trading and settlement:** exchange assets with delivery versus payment.
 
 ## Next steps
 
 <CardGroup cols={2}>
   <Card title="Quickstart" icon="rocket" href="/quickstart">
-    Pick the fastest path for your role and get to the right docs.
+    Go straight to the first steps for your product.
   </Card>
 
   <Card title="Choose your path" icon="compass" href="/choose-your-path">
-    Find the product or combination that fits your workflow.
+    Find the product, or the combination, that fits.
   </Card>
 </CardGroup>

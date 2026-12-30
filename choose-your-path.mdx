@@ -1,164 +1,158 @@
 ---
 title: "Choose your path"
 sidebarTitle: "Choose your path"
-description: "Pick the right Cantor8 product for your team in 30 seconds."
+description: "Find the Cantor8 product that fits what you are building."
 icon: "compass"
 ---
 
-Explore all four Cantor8 products. Pick the one that matches what you're building or operating.
+Start with the sentence that describes you.
 
 <CardGroup cols={2}>
-  <Card title="Wallet SDK" icon="plug" horizontal href="/wallet-sdk/introduction">
-    **You're building a dApp** that needs Canton wallet connectivity.
+  <Card title="C8 Wallet & dApps" icon="/images/c8-wallet.svg" horizontal href="/wallet-sdk/introduction">
+    **You're building a dApp**, and your users hold their own assets in C8 Wallet.
   </Card>
 
-  <Card title="Enterprise Wallet" icon="building-columns" horizontal href="/enterprise-wallet/common-use-cases">
-    **You're an institution** holding and moving Canton assets at scale.
+  <Card title="Enterprise Wallet" icon="building-columns" horizontal href="/enterprise-wallet/introduction">
+    **You're an organization** that holds and moves Canton assets with its own keys.
   </Card>
 
-  <Card title="Token Factory" icon="coins" horizontal href="/token-factory/evaluation">
-    **You're an issuer** launching a token, stablecoin, or RWA on Canton.
+  <Card title="Token Factory" icon="coins" horizontal href="/token-factory/introduction">
+    **You're an issuer** launching a token, stablecoin, or real-world asset.
   </Card>
 
   <Card title="Validator as a Service" icon="server" horizontal href="/validator-as-a-service/introduction">
-    **You need Canton validator connectivity** with setup and ongoing operations managed by C8.
-  </Card>
-</CardGroup>
-
-## Not sure which fits? Start by role
-
-<CardGroup cols={2}>
-  <Card title="dApp developer" icon="plug" href="/wallet-sdk/introduction">
-    Building a DeFi, payments, or trading application that needs wallet connectivity.
-
-    **Start here if you want to:**
-
-    - Let users connect a Canton wallet
-    - Request approvals and submit transfers
-    - Skip building auth, signing, or ledger plumbing
+    **You need a Canton validator**, and want Cantor8 to operate it.
   </Card>
 
-  <Card title="Institutional operator" icon="building-columns" href="/enterprise-wallet/common-use-cases">
-    Bank, fund, custodian, broker, or treasury team operating on Canton.
-
-    **Start here if you want to:**
-
-    - Hold and move multi-asset balances at scale
-    - Apply role-based controls and approval policies
-    - Maintain audit-ready logging and reporting
-  </Card>
-
-  <Card title="Asset issuer" icon="coins" href="/token-factory/evaluation">
-    Issuing a stablecoin, security, RWA, or loyalty asset on Canton.
-
-    **Start here if you want to:**
-
-    - Define and configure a Canton-native asset
-    - Control mint, burn, transfer, and registry
-    - Skip writing DAML or running issuance infrastructure
-  </Card>
-
-  <Card title="Solution architect" icon="compass" href="#by-goal">
-    Evaluating Cantor8 for an enterprise use case.
-
-    **Start here if you need to:**
-
-    - Understand how the products fit together
-    - Map a workflow to one or more products
-    - Compare options before committing
-  </Card>
-</CardGroup>
-
----
-
-## Decide product by product
-
-Still on the fence? Here's a closer look at each product — when it's the right fit, and when you should pick a different one.
-
-## Wallet SDK
-
-<CardGroup cols={2}>
-  <Card title="Choose if…" icon="circle-check">
-    - You're a DeFi, payments, or trading dApp
-    - You need users to connect a wallet and approve actions
-    - You don't want to build auth, signing, or ledger plumbing
-  </Card>
-
-  <Card title="Skip if…" icon="circle-xmark">
-    - You need to **issue** assets → Token Factory
-    - You need **institutional custody** → Enterprise Wallet
-  </Card>
-</CardGroup>
-
-## Enterprise Wallet
-
-<CardGroup cols={2}>
-  <Card title="Choose if…" icon="circle-check">
-    - You're a bank, fund, custodian, or treasury team
-    - You need role-based controls and approval policies
-    - You hold multi-asset balances at scale
-  </Card>
-
-  <Card title="Skip if…" icon="circle-xmark">
-    - You're an end-user dApp → Wallet SDK
-    - You're creating a new token → Token Factory
-  </Card>
-</CardGroup>
-
-## Token Factory
-
-<CardGroup cols={2}>
-  <Card title="Choose if…" icon="circle-check">
-    - You're issuing a stablecoin, security, or RWA
-    - You need mint, burn, transfer, and registry controls
-    - You don't want to write DAML or maintain a token registry
-  </Card>
-
-  <Card title="Skip if…" icon="circle-xmark">
-    - You only need to **hold** existing assets → Enterprise Wallet
-    - You only need to **connect** users to a wallet → Wallet SDK
+  <Card title="Multisig" icon="signature" horizontal href="/multisig/introduction">
+    **You need several people or companies** to approve each transaction.
   </Card>
 </CardGroup>
 
 ## By goal
 
-Looking for a specific outcome? Jump straight to the right starting page.
-
 | I want to… | Start here |
 | --- | --- |
-| Connect users to a Canton wallet from my dApp | [Wallet SDK — Introduction](/wallet-sdk/introduction) |
-| Let users approve and sign Canton transfers | [Wallet SDK — Quick start](/wallet-sdk/quick-start) |
-| Hold and operate institutional Canton balances | [Enterprise Wallet — Common use cases](/enterprise-wallet/common-use-cases) |
-| Apply approval policies and role-based controls | [Enterprise Wallet — Common use cases](/enterprise-wallet/common-use-cases) |
-| Launch a new stablecoin, security, or RWA | [Token Factory — Evaluation](/token-factory/evaluation) |
-| Manage mint, burn, and registry for a token | [Token Factory — Operations](/token-factory/operations) |
-| Require several owners to approve a party's transactions | [Multisig — Introduction](/multisig/introduction) |
-| Combine issuance, custody, and end-user access | See [Combining products](#combining-products) |
+| Let users connect C8 Wallet to my dApp | [C8 Wallet & dApps: Quick start](/wallet-sdk/quick-start) |
+| Ask users to approve a transfer or sign a message | [C8 Wallet & dApps: Transactions and signing](/wallet-sdk/transfer-types) |
+| Run a wallet for my company without writing one | [Enterprise Wallet App: Get started](/enterprise-wallet/app/get-started) |
+| Build a wallet into my own Scala service | [Enterprise Wallet SDK: Overview](/enterprise-wallet/sdk/overview) |
+| Pay many recipients | [Enterprise Wallet App: Auto-batch](/enterprise-wallet/app/auto-batch) |
+| Require several owners to approve a transaction | [Multisig: Introduction](/multisig/introduction) |
+| Launch a new stablecoin, security, or real-world asset | [Token Factory: Evaluation](/token-factory/evaluation) |
+| Mint, burn, pause, or freeze a token | [Token Factory: Operations](/token-factory/operations) |
+| Get a validator without operating one | [Validator as a Service](/validator-as-a-service/introduction) |
+
+## C8 Wallet & dApps or Enterprise Wallet?
+
+Ask who holds the keys.
+
+- **Your users do**, in the C8 Wallet app. Your dApp asks them to approve. Use **C8 Wallet & dApps**.
+- **You do**, on your servers. Your systems send transactions without a popup. Use **Enterprise Wallet**.
+
+You can use both. A payments product can keep its own balances in Enterprise Wallet and let customers pay with C8 Wallet.
+
+## Product by product
+
+### C8 Wallet & dApps
+
+<CardGroup cols={2}>
+  <Card title="Choose if…" icon="circle-check">
+    - You're building a web app for people who hold Canton assets
+    - Users must approve each action themselves
+    - You don't want to handle keys
+  </Card>
+
+  <Card title="Skip if…" icon="circle-xmark">
+    - You need to hold assets yourself → Enterprise Wallet
+    - You need to send without a person approving → Enterprise Wallet
+  </Card>
+</CardGroup>
+
+### Enterprise Wallet
+
+<CardGroup cols={2}>
+  <Card title="Choose if…" icon="circle-check">
+    - You're a bank, fund, custodian, exchange, or payments company
+    - Your keys must stay in your infrastructure
+    - Your systems send transfers through an API
+  </Card>
+
+  <Card title="Skip if…" icon="circle-xmark">
+    - Your users bring their own wallet → C8 Wallet & dApps
+    - You're creating a new token → Token Factory
+  </Card>
+</CardGroup>
+
+It comes in two forms. The **App** is a service that you deploy with Docker and call over HTTP. The **SDK** is a Scala library for teams that build their own service. [Compare them](/enterprise-wallet/introduction#app-or-sdk).
+
+### Token Factory
+
+<CardGroup cols={2}>
+  <Card title="Choose if…" icon="circle-check">
+    - You're issuing a stablecoin, security, or real-world asset
+    - You need to mint, burn, pause, and freeze
+    - You don't want to write Daml or run a token registry
+  </Card>
+
+  <Card title="Skip if…" icon="circle-xmark">
+    - You only hold tokens that exist already → Enterprise Wallet
+    - You only connect users to a wallet → C8 Wallet & dApps
+  </Card>
+</CardGroup>
+
+### Validator as a Service
+
+<CardGroup cols={2}>
+  <Card title="Choose if…" icon="circle-check">
+    - You need a Canton participant, for example for Enterprise Wallet or Token Factory
+    - You don't want to operate the infrastructure
+  </Card>
+
+  <Card title="Skip if…" icon="circle-xmark">
+    - You already run a validator
+    - You only build a dApp → C8 Wallet & dApps
+  </Card>
+</CardGroup>
+
+### Multisig
+
+<CardGroup cols={2}>
+  <Card title="Choose if…" icon="circle-check">
+    - One key must not be able to move funds alone
+    - Several people, or several companies, share control of a party
+  </Card>
+
+  <Card title="Skip if…" icon="circle-xmark">
+    - One system signs everything
+    - You need something that is out of beta today
+  </Card>
+</CardGroup>
+
+Multisig is part of the Enterprise Wallet App and SDK. You can also use it as a separate library.
 
 ## Combining products
 
-Most teams use **more than one** Cantor8 product. Common combinations:
-
 <CardGroup cols={2}>
-  <Card title="Issuer stack" icon="layer-group">
-    **Token Factory** to issue → **Enterprise Wallet** to hold treasury → **Wallet SDK** to give end users access.
+  <Card title="Issuer" icon="layer-group">
+    **Token Factory** issues the token. **Enterprise Wallet** holds your treasury. **C8 Wallet & dApps** lets holders use the token in your dApp.
   </Card>
 
-  <Card title="dApp with institutional users" icon="users">
-    **Wallet SDK** for the user experience → **Enterprise Wallet** as the custody backend for institutional accounts.
+  <Card title="Payments company" icon="money-bill-transfer">
+    **Enterprise Wallet** holds the balances and sends the payouts. **C8 Wallet & dApps** lets customers pay in.
   </Card>
 
-  <Card title="Asset manager" icon="chart-pie">
-    **Enterprise Wallet** for custody → **Token Factory** to issue fund units or share classes.
+  <Card title="Shared custody" icon="users">
+    **Enterprise Wallet** with **Multisig**, so that a transfer needs approval from more than one team or company.
   </Card>
 
-  <Card title="Payment operator" icon="money-bill-transfer">
-    **Enterprise Wallet** for settlement balances → **Wallet SDK** for the merchant or partner UI.
+  <Card title="Starting without a node" icon="server">
+    **Validator as a Service** gives you the participant. **Enterprise Wallet** or **Token Factory** runs on top of it.
   </Card>
 </CardGroup>
 
 ## Getting help
 
 <Card title="Talk to the C8 team" icon="envelope" href="mailto:info@cantor8.tech">
-  Reach out at [**info@cantor8.tech**](mailto:info@cantor8.tech) to discuss your use case, get credentials, or scope a custom integration.
+  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech) to discuss your use case or to get access.
 </Card>

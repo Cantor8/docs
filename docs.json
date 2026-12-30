@@ -20,8 +20,8 @@
         ]
       },
       {
-        "anchor": "Wallet SDK",
-        "icon": "wallet",
+        "anchor": "C8 Wallet & dApps",
+        "icon": "/images/c8-wallet.svg",
         "pages": [
           "wallet-sdk/introduction",
           "wallet-sdk/common-use-cases",
@@ -33,6 +33,41 @@
           "wallet-sdk/transfer-types",
           "wallet-sdk/events",
           "wallet-sdk/error-handling"
+        ]
+      },
+      {
+        "anchor": "Enterprise Wallet",
+        "icon": "building-columns",
+        "pages": [
+          "enterprise-wallet/introduction",
+          "enterprise-wallet/common-use-cases",
+          {
+            "group": "Enterprise Wallet App",
+            "pages": [
+              "enterprise-wallet/app/get-started",
+              "enterprise-wallet/app/api-guide",
+              "enterprise-wallet/app/configuration",
+              "enterprise-wallet/app/authentication",
+              "enterprise-wallet/app/auto-batch",
+              "enterprise-wallet/app/automations",
+              "enterprise-wallet/app/operations"
+            ]
+          },
+          {
+            "group": "Enterprise Wallet SDK",
+            "pages": [
+              "enterprise-wallet/sdk/overview",
+              "enterprise-wallet/sdk/installation",
+              "enterprise-wallet/sdk/parties",
+              "enterprise-wallet/sdk/transactions",
+              "enterprise-wallet/sdk/tokens",
+              "enterprise-wallet/sdk/events",
+              "enterprise-wallet/sdk/storage",
+              "enterprise-wallet/sdk/remote-parties",
+              "enterprise-wallet/sdk/http-endpoints",
+              "enterprise-wallet/sdk/api-reference"
+            ]
+          }
         ]
       },
       {
@@ -78,24 +113,13 @@
         ]
       },
       {
-        "anchor": "Enterprise Wallet",
-        "icon": "bank",
-        "pages": [
-          "enterprise-wallet/introduction",
-          "enterprise-wallet/common-use-cases",
-          "enterprise-wallet/authentication",
-          "enterprise-wallet/auto-batch",
-          "enterprise-wallet/configuration",
-          "enterprise-wallet/docker-compose-deployment"
-        ]
-      },
-      {
         "anchor": "Multisig",
         "icon": "signature",
         "tag": "BETA",
         "pages": [
           "multisig/introduction",
           "multisig/common-use-cases",
+          "multisig/limitations",
           {
             "group": "Understand the design",
             "pages": [
@@ -105,16 +129,13 @@
             ]
           },
           {
-            "group": "Enterprise Wallet SDK",
+            "group": "With Enterprise Wallet",
             "pages": [
-              "multisig/enterprise-wallet-sdk/basics",
-              "multisig/enterprise-wallet-sdk/installation",
-              "multisig/enterprise-wallet-sdk/parties",
-              "multisig/enterprise-wallet-sdk/transactions",
-              "multisig/enterprise-wallet-sdk/remote-parties",
-              "multisig/enterprise-wallet-sdk/events",
-              "multisig/enterprise-wallet-sdk/http-endpoints",
-              "multisig/enterprise-wallet-sdk/api-reference"
+              "multisig/enterprise-wallet/app",
+              "multisig/enterprise-wallet/sdk-setup",
+              "multisig/enterprise-wallet/parties",
+              "multisig/enterprise-wallet/transactions",
+              "multisig/enterprise-wallet/api-reference"
             ]
           },
           {
@@ -137,8 +158,7 @@
               "multisig/guides/setup-shared-store",
               "multisig/guides/setup-dedicated-multisig-home"
             ]
-          },
-          "multisig/limitations"
+          }
         ]
       }
     ]
@@ -210,6 +230,71 @@
     {
       "source": "/token-factory/api-reference",
       "destination": "/token-factory/operations",
+      "permanent": true
+    },
+    {
+      "source": "/enterprise-wallet",
+      "destination": "/enterprise-wallet/introduction",
+      "permanent": true
+    },
+    {
+      "source": "/enterprise-wallet/docker-compose-deployment",
+      "destination": "/enterprise-wallet/app/get-started",
+      "permanent": true
+    },
+    {
+      "source": "/enterprise-wallet/configuration",
+      "destination": "/enterprise-wallet/app/configuration",
+      "permanent": true
+    },
+    {
+      "source": "/enterprise-wallet/authentication",
+      "destination": "/enterprise-wallet/app/authentication",
+      "permanent": true
+    },
+    {
+      "source": "/enterprise-wallet/auto-batch",
+      "destination": "/enterprise-wallet/app/auto-batch",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/basics",
+      "destination": "/enterprise-wallet/sdk/overview",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/installation",
+      "destination": "/multisig/enterprise-wallet/sdk-setup",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/parties",
+      "destination": "/multisig/enterprise-wallet/parties",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/transactions",
+      "destination": "/multisig/enterprise-wallet/transactions",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/api-reference",
+      "destination": "/multisig/enterprise-wallet/api-reference",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/remote-parties",
+      "destination": "/enterprise-wallet/sdk/remote-parties",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/events",
+      "destination": "/enterprise-wallet/sdk/events",
+      "permanent": true
+    },
+    {
+      "source": "/multisig/enterprise-wallet-sdk/http-endpoints",
+      "destination": "/enterprise-wallet/sdk/http-endpoints",
       "permanent": true
     }
   ]

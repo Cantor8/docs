@@ -1,0 +1,204 @@
+---
+title: "Get started with the App"
+sidebarTitle: "Get started"
+description: "Deploy the Enterprise Wallet App with Docker Compose, create an account, and send a first transfer."
+icon: "rocket"
+---
+
+This guide takes you from an empty folder to a first transfer. It uses the simplest setup: in-memory storage and no API authentication.
+
+<Warning>
+  Use this setup only for a trial on a test network. In-memory storage loses its accounts on restart, and without authentication anyone who reaches the port can move funds. [Prepare for production](#prepare-for-production) lists what to change.
+</Warning>
+
+## Before you begin
+
+You need:
+
+- **Docker** with Docker Compose.
+- **Access to the App image.** Send your Docker Hub username to [info@cantor8.tech](mailto:info@cantor8.tech).
+- **A Canton participant** and the URL of its JSON Ledger API. If you do not run one, see [C8 Validator as a Service](/validator-as-a-service/introduction).
+- **A ledger user** on that participant, with OAuth client credentials. It must be allowed to:
+  - create parties: `ParticipantAdmin`, or the admin of its identity provider (`IdentityProviderAdmin`)
+  - submit for the wallet's parties: `CanExecuteAsAnyParty`
+  - read for them: `CanReadAsAnyParty`
+- **The synchronizer id and the migration id** of the network. Your participant's operator knows both. `GET /v2/state/connected-synchronizers` on the JSON Ledger API also returns the synchronizer id.
+- **The tokens you want to use.** For each one, you need its instrument id, its admin party, and the URL of its registry. The issuer publishes them.
+
+## Deploy
+
+<Steps>
+  <Step title="Generate a mnemonic">
+    The wallet derives its account keys from a 24-word BIP39 mnemonic. Generate one with a tool you trust, on a machine you trust. For example:
+
+    ```bash
+    npm install bip39@3.1.2
+    node -e 'console.log(require("bip39").generateMnemonic(256))'
+    ```
+
+    <Warning>
+      Back up the mnemonic before you create accounts. Cantor8 never sees it and cannot recover your accounts without it.
+    </Warning>
+  </Step>
+
+  <Step title="Create the environment file">
+    Create `.env`. Replace the values in angle brackets.
+
+    ```bash .env
+    # The wallet
+    WALLET_MNEMONIC="<your 24 words>"
+    CLIENT_ID=my-treasury
+    AUTH_TYPE=noop
+
+    # Your participant
+    LEDGER_API_URL=<JSON Ledger API URL>
+    LEDGER_SYNCHRONIZER_ID=<synchronizer id>
+    LEDGER_MIGRATION_ID=<migration id>
+    LEDGER_TOKEN_URI=<OAuth token URL>
+    LEDGER_CLIENT_ID=<ledger client id>
+    LEDGER_CLIENT_SECRET=<ledger client secret>
+
+    # The tokens the wallet serves
+    LEDGER_INSTRUMENTS=[{"id":"Amulet","admin":"<DSO party id>","registry":"<Scan URL>/api/scan","preapproval":{"kind":"amulet"}}]
+
+    # Follow how each command ends
+    COMPLETIONS_SWITCH=true
+    ```
+
+    `CLIENT_ID` is a name for this wallet. It becomes the app name on transfers that give none. `Amulet` is the instrument id of Canton Coin.
+  </Step>
+
+  <Step title="Create the Compose file">
+    Create `docker-compose.yml` next to `.env`. Replace `<version>` with the release that Cantor8 gave you.
+
+    ```yaml docker-compose.yml
+    services:
+      wallet-api:
+        image: docker.io/cantor8technologies/enterprise-wallet:<version>
+        container_name: wallet-api
+        restart: unless-stopped
+        ports:
+          - "127.0.0.1:8080:8080"
+        env_file:
+          - .env
+        environment:
+          - JAVA_OPTS=-Xms512m -Xmx4g
+        healthcheck:
+          test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+          interval: 30s
+          timeout: 10s
+          retries: 3
+          start_period: 20s
+    ```
+
+    The port is published on this machine only, since this setup has no authentication.
+  </Step>
+
+  <Step title="Start the wallet">
+    ```bash
+    docker login
+    ```
+
+    ```bash
+    docker compose up -d
+    ```
+  </Step>
+
+  <Step title="Check that it runs">
+    ```bash
+    curl http://localhost:8080/health
+    ```
+
+    The answer is `{"status":"healthy"}`. Open `http://localhost:8080/docs` for Swagger UI, where you can try every route.
+
+    If the container stops, read `docker compose logs wallet-api`. The App checks its settings at startup and names the one that is wrong.
+  </Step>
+</Steps>
+
+## Send a first transfer
+
+<Steps>
+  <Step title="Create an account">
+    ```bash
+    curl -X POST http://localhost:8080/api/v1/accounts \
+      -H "Content-Type: application/json" \
+      -d '{"desiredAccountName":"treasury","validatorId":0,"preApproveAmuletTransfers":false}'
+    ```
+
+    The answer is the account's party id, such as `treasury::1220...`. Share it with whoever pays you.
+  </Step>
+
+  <Step title="Fund it">
+    Send Canton Coin to the party id from another wallet. Without a preapproval, it arrives as an offer. List the offers:
+
+    ```bash
+    curl "http://localhost:8080/api/v1/offers/<party id>"
+    ```
+
+    Then accept one by its `offerId`:
+
+    ```bash
+    curl -X POST "http://localhost:8080/api/v1/offers/<party id>/<offer id>/accept" \
+      -H "Content-Type: application/json" -d '{}'
+    ```
+  </Step>
+
+  <Step title="Check the balance">
+    ```bash
+    curl "http://localhost:8080/api/v1/accounts/<party id>/balance"
+    ```
+  </Step>
+
+  <Step title="Send a transfer">
+    ```bash
+    curl -X POST http://localhost:8080/api/v1/transfer \
+      -H "Content-Type: application/json" \
+      -d '{
+        "from": "<party id>",
+        "to": "<receiver party id>",
+        "instrumentId": "Amulet",
+        "transferAmount": "1.5",
+        "metadata": {},
+        "commandId": "first-transfer-1"
+      }'
+    ```
+
+    The answer is the command id. If a call times out, send it again with the same `commandId`. It does not pay twice.
+  </Step>
+
+  <Step title="Follow the result">
+    ```bash
+    curl "http://localhost:8080/api/v1/command/<party id>/first-transfer-1"
+    ```
+
+    <Check>
+      The status is `confirmed` once the ledger has accepted the transfer. If the receiver has no preapproval, they still need to accept it.
+    </Check>
+  </Step>
+</Steps>
+
+## Prepare for production
+
+Change these settings before real funds are involved:
+
+| Change | Why |
+| --- | --- |
+| Set `DB_TYPE=psql` with your [PostgreSQL settings](/enterprise-wallet/app/configuration#database) | Accounts, keys, and logs survive a restart |
+| Set `WALLET_STORE_KEY`, and back it up | Encrypts private keys in the database. Without the same key, they cannot be read |
+| Set `AUTH_TYPE` to `auth0`, `keycloak`, or `custom` | Every call then needs a valid token. See [Authentication](/enterprise-wallet/app/authentication) |
+| Put the API behind TLS, on a private network | Tokens and balances are not readable on the way |
+| Use a fixed image version | An upgrade happens only when you choose it |
+
+The full list is on the [Operations](/enterprise-wallet/app/operations#production-checklist) page.
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="Use the API" icon="code" href="/enterprise-wallet/app/api-guide">
+    Accounts, transfers, offers, history, and your own Daml commands.
+  </Card>
+
+  <Card title="Configuration" icon="sliders" href="/enterprise-wallet/app/configuration">
+    Every environment variable.
+  </Card>
+</CardGroup>

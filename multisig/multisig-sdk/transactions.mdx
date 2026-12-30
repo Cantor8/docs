@@ -47,6 +47,20 @@ The SDK recomputes the hash from the prepared transaction under its hashing sche
 
 Each owner's signature replaces its earlier one. A late signature after `Complete` still adds up, since Canton accepts more signatures than the threshold. The owners and thresholds are read from the synchronizer on every call, so an owner change counts at once and a removed owner's signature is `NotAnOwner`.
 
+## Record a transaction before anyone signs
+
+```scala
+sdk.recordTransaction(
+  partyId:              String,
+  preparedTransaction:  String, // as prepare returned it
+  hashingSchemeVersion: String, // as prepare returned it
+): IO[TransactionNotified[SignatureSet]]
+```
+
+`addSignatures` needs at least one signature. Use `recordTransaction` when your application has none to give, for example because it prepares transactions on a schedule and holds no owner's key. The transaction appears in the owners' listings, and each owner signs it with `addSignatures`.
+
+Calling it again changes nothing. It returns where the transaction stands, which is `Complete` once enough owners have signed. For a rejected or cancelled transaction, it fails with `TransactionDone`.
+
 ## Execute
 
 On `Complete`, your application executes through the Ledger API with the signatures returned, adding those of any other submitting party. The SDK keeps the transaction complete. If the Ledger API refuses, your application may execute again with the same signatures, or drop the transaction.
@@ -74,7 +88,7 @@ Listings order by `(updatedAt, id)` and take `since` inclusive. See [time and pa
 
 ## Notifications
 
-`addSignatures`, `rejectTransaction`, and `cancelTransaction` return `TransactionNotified`: the result and one `TransactionNotification` per owner, by namespace, with the party id when the SDK knows it, the `action` (`Sign`, `Reject`, `Cancel`), the transaction as the call left it, and `previous`. A transaction has exactly one hash to sign, so its notifications carry no `toSign`.
+`addSignatures`, `recordTransaction`, `rejectTransaction`, and `cancelTransaction` return `TransactionNotified`: the result and one `TransactionNotification` per owner, by namespace, with the party id when the SDK knows it, the `action` (`Sign`, `Record`, `Reject`, `Cancel`), the transaction as the call left it, and `previous`. A transaction has exactly one hash to sign, so its notifications carry no `toSign`.
 
 ## Parties made outside the SDK
 
@@ -95,4 +109,4 @@ The SDK never deletes a transaction. Your application drops complete, rejected, 
 | `Tampered` | A signing key of the party that is not Ed25519 |
 | `Conflict` | Another transaction was recorded with this hash |
 | `UnknownTransaction` | No transaction of that id |
-| `TransactionDone` | A reject or cancel of a complete, rejected, or cancelled transaction |
+| `TransactionDone` | A reject or cancel of a complete, rejected, or cancelled transaction, or a record of a rejected or cancelled one |

@@ -1,0 +1,137 @@
+---
+title: "Tokens"
+description: "Balances, transfers, batches, preapprovals, holdings, history, and the USDC bridge with TokenStandard."
+icon: "coins"
+---
+
+`TokenStandard` works with every [CIP-56](https://github.com/canton-foundation/cips/blob/main/cip-0056/cip-0056.md) token whose registry you configured. A token is named by an `InstrumentId`: the party that administers it, and its id.
+
+## Read balances
+
+```scala
+def printBalances(tokens: TokenStandard, partyId: PartyId): IO[Unit] =
+  tokens.holdings(partyId).flatMap(_.balances.traverse_ { b =>
+    IO.println(s"${b.instrument.id}: ${b.unlocked} free, ${b.locked} locked")
+  })
+```
+
+<Warning>
+  Compare the whole `InstrumentId`, not only `id`. Anyone can issue a token with a familiar name under another `admin`.
+</Warning>
+
+A balance is made of separate contracts, called **holdings**, like the notes in a wallet. A transfer uses up some of them and returns the change as a new one.
+
+## Send a transfer
+
+```scala
+def payInvoice(tokens: TokenStandard, from: PartyId, to: PartyId, usdc: InstrumentId): IO[SubmissionResult] =
+  tokens.transfer(
+    from,
+    appName    = "payments",
+    commandId  = "invoice-4711",
+    receiver   = to,
+    instrument = usdc,
+    amount     = BigDecimal("1250.00"),
+    reason     = Some("Invoice 4711"),
+  )
+```
+
+- **It is safe to repeat** with the same `commandId`.
+- **The wallet picks the holdings**, and reserves them for 5 minutes or until the command ends. Transfers that run at the same time use different holdings.
+- **It expires** after 24 hours. Pass `executeBefore` to change this.
+- **Success is not receipt.** Without a preapproval, the receiver still has to accept the transfer.
+
+## Answer incoming transfers
+
+`transferInstructions(partyId)` lists the transfers that wait for an answer, incoming and outgoing. `respond` answers one:
+
+```scala
+def accept(tokens: TokenStandard, partyId: PartyId, instructionId: String): IO[SubmissionResult] =
+  tokens.respond(partyId, "payments", s"accept-$instructionId", instructionId, TransferResponse.Accept)
+```
+
+The receiver uses `Accept` or `Reject`. The sender uses `Withdraw`.
+
+`withdrawExpired(partyId, appName)` takes back everything that the party sent and nobody accepted in time. Run it regularly, since such transfers keep your funds locked.
+
+## Receive without accepting each transfer
+
+A preapproval lets a party receive a token directly:
+
+```scala
+def receiveDirectly(tokens: TokenStandard, partyId: PartyId, amulet: InstrumentId): IO[Option[SubmissionResult]] =
+  tokens.preapprove(partyId, "payments", s"preapprove-$partyId", PreapprovalKind.Amulet(amulet))
+```
+
+| Kind | For |
+| --- | --- |
+| `Amulet(instrument)` | Canton Coin. The party pays a fee. Lasts 90 days |
+| `CantorToken(instrument)` | A [Token Factory](/token-factory/introduction) token |
+| `UtilityRegistry(operator, instrumentAdmin)` | All tokens of one admin in the Digital Asset utility registry, such as USDCx |
+
+The result is `None` when the party already has a valid preapproval. To renew the Canton Coin one, call `preapprove` regularly with a new command id. It does nothing until 7 days before the end.
+
+## Send a batch
+
+`batchSend` pays many receivers in one transaction. All payments succeed or fail together.
+
+```scala
+def payroll(tokens: TokenStandard, from: PartyId, usdc: InstrumentId, salaries: Map[PartyId, BigDecimal])
+  : IO[SubmissionResult] =
+  tokens.batchSend(
+    from, "payroll", "payroll-2026-12",
+    salaries.toList.map((to, amount) => BatchTransfer(to, usdc, amount, reason = Some("December"))),
+  )
+```
+
+It needs `batchTransferWorkflow`: the package name and the disclosure of a contract that Cantor8 gives you. Multisig parties cannot send batches.
+
+## Keep holdings in order
+
+Many small holdings make transfers slow. Too few limit how many transfers can run at once. Call `maintain` regularly for each active party and token. It does at most one merge or split per call, or nothing.
+
+| Policy | For |
+| --- | --- |
+| `HoldingsPolicy.Normal()` | Most parties. Merges small holdings once 10 are free |
+| `HoldingsPolicy.Buckets(slots, minPiece)` | Parties that send many transfers at once. Keeps enough holdings for `slots` of them |
+
+Use `merge` and `split` to do one step yourself.
+
+<Note>
+  `maintain`, `merge`, `split`, and `collectRewards` work only on parties that this wallet hosts, not on [remote parties](/enterprise-wallet/sdk/remote-parties).
+</Note>
+
+## Transfer history
+
+```scala
+def lastTransfers(tokens: TokenStandard, partyId: PartyId): IO[TransferPage] =
+  tokens.transferPage(partyId, descOrder = true, limit = 100)
+```
+
+To read the next page, pass `startDate`: the page's `next` if it is set, otherwise the time of the last transfer.
+
+- Without `direction`, you get incoming and outgoing transfers, but not those a party sends to itself.
+- The ledger user needs `CanReadAsAnyParty`.
+- `startDate` needs Canton 3.7 or later. Earlier participants raise `WalletError.NodeUnsupported`.
+- It shows transfers whose sender is on the same participant.
+
+`ScannerTransferHistory` offers the same calls on top of the Cantor8 scanner, without these limits.
+
+## USDC bridge
+
+The bridge moves USDC between Ethereum and Canton, where it is called USDCx. It needs the `usdcBridge` setting.
+
+| Call | What it does |
+| --- | --- |
+| `usdcBridgeSetup(partyId, appName, commandId)` | Requests the party's bridge agreement. Needed once. Repeat the call until it returns `Ready` |
+| `usdcBridgeMint(partyId, appName)` | Mints USDCx for every deposit that waits for the party |
+| `usdcBridgeWithdraw(partyId, appName, commandId, amount, destinationRecipient, reference, requestId)` | Burns USDCx, and pays out to an Ethereum address |
+
+## Rewards and allocations
+
+- `collectRewards(partyId, appName, instrument)` mints the Canton Coin that the party earned as app rewards. Run it regularly, since rewards expire.
+- `allocations(partyId)` lists the funds that the party has locked for a settlement. `withdrawAllocation` releases one.
+
+## Multisig parties
+
+Most write calls take `signers`, the owners who approve. See [Tokens of a multisig party](/multisig/enterprise-wallet/transactions#tokens).

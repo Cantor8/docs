@@ -11,11 +11,13 @@ A multisig setup has four kinds of building block:
 - **Stores** for proposals, transactions, and the ownership index, backed by a database you provide.
 - **Keys** of the owners, held in wallets. A key never leaves the wallet that holds it.
 
+The [Enterprise Wallet App](/multisig/enterprise-wallet/app) covers the first arrangement, and can run as [several instances](/enterprise-wallet/app/operations#several-instances). The others need a service that you build with the SDK.
+
 Four arrangements cover the supported setups. The first three differ in how many applications share a participant and where the keys live. The fourth scales any of them.
 
 ## Single application, single participant
 
-One application runs the Enterprise Wallet SDK with a multisig SDK on its participant's Admin API. It holds all the owner keys, or holds some and takes the rest as foreign signatures.
+One application sits next to one participant. It is either an Enterprise Wallet App, or your own service with the Enterprise Wallet SDK and a multisig SDK. It holds all the owner keys, or holds some and takes the rest as foreign signatures.
 
 ```mermaid
 flowchart LR

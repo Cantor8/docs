@@ -10,9 +10,9 @@ tag: "BETA"
   **Beta.** Cantor8 sets up each private subnet together with the organizations that will use it. Contact [info@cantor8.tech](mailto:info@cantor8.tech) to plan one.
 </Warning>
 
-A **private subnet** is a Canton network that you and your partners control. It has its own synchronizer, its own members, and its own rules. Each organization runs its own node and sees only the transactions it is part of.
+**The benefits of a blockchain, without giving up privacy.** A private subnet is a Canton network that you and your partners control, with its own synchronizer, its own members, and its own rules. Each organization runs its own node and sees only the transactions it is part of.
 
-It speaks the same protocol as the public Canton Network. If you need public assets or counterparties later, your nodes can also connect to the Global Synchronizer.
+Cantor8 sets up the whole network: the nodes, the private synchronizer, and the wallets, tokens, and approvals on top. It speaks the same protocol as the public Canton Network, so you can connect to the Global Synchronizer when you need to.
 
 <Note>
   Canton's own documentation calls the private synchronizer a [dedicated synchronizer](https://docs.canton.network/global-synchronizer/extension-synchronizers/hybrid-synchronizer-pattern).
@@ -46,8 +46,16 @@ A shared ledger removes reconciliation: every party to a deal works from the sam
     Wallets, token issuance, and shared approvals, built on the same ledger API and token standard as on the public network.
   </Card>
 
-  <Card title="Optional bridge" icon="bridge">
+  <Card title="Native bridge" icon="bridge">
     Connect nodes to the Global Synchronizer when you need it, and move eligible contracts between the two networks.
+  </Card>
+
+  <Card title="Shared governance" icon="scale-balanced">
+    Members decide together who joins, who operates the network, and who approves what. The network enforces the thresholds.
+  </Card>
+
+  <Card title="High throughput" icon="gauge-high">
+    Dedicated capacity that grows as you add nodes, for payment volumes and trading venues.
   </Card>
 </CardGroup>
 
@@ -67,12 +75,12 @@ Several brands share one points programme. Members earn with one brand and spend
 
 ### Trading and post-trade
 
-Venues match orders at their own speed and settle the results on the subnet. See [high-frequency trading](/private-subnets/performance#high-frequency-trading).
+Venues match orders in memory at full speed, and settle the results atomically on the subnet. See [high-frequency trading](/private-subnets/performance#high-frequency-trading).
 
 ## What to know during beta
 
 - **The setup is done with you.** There is no self-service installer. Cantor8 agrees the members, hosting, governance, and versions with you first.
-- **Versions must line up.** The C8 node runs Canton 3.5 today, while [Enterprise Wallet](/enterprise-wallet/introduction#versions) and [Multisig](/multisig/introduction#versions-used) need 3.6 or later. The combination for your network is agreed during planning.
+- **Versions are agreed per network.** Products such as [Enterprise Wallet](/enterprise-wallet/introduction#versions) and [Multisig](/multisig/introduction#versions-used) need specific Canton versions, so we choose a combination that works together during planning.
 - **Shared operation and the bridge are designed per network.** Both rely on standard Canton features. Plan time to test them with your members.
 
 ## Next steps
@@ -83,6 +91,6 @@ Venues match orders at their own speed and settle the results on the subnet. See
   </Card>
 
   <Card title="Scaling and performance" icon="gauge-high" href="/private-subnets/performance">
-    Measured throughput, how to scale, and how to design for high-frequency trading.
+    How a subnet reaches high throughput, how it grows, and how it supports high-frequency trading.
   </Card>
 </CardGroup>

@@ -1,56 +1,49 @@
 ---
 title: "Scaling and performance"
-description: "Measured throughput on a private Canton network, how to scale it, and how to design for high-frequency trading."
+description: "How a private subnet reaches high throughput, grows with your network, and supports high-frequency trading."
 icon: "gauge-high"
 ---
 
-On a private subnet, you don't share capacity with the public network. You choose the hardware, the traffic limits, and the number of nodes.
+Private subnets are built for **high throughput**. The capacity is yours: you don't share it with a public network, and you grow it by adding hardware, nodes, or synchronizers.
 
-## What we measured
+## Why it scales
 
-In an internal load test in August 2026, a private network sustained about **22,000 token payments per second** across eight nodes.
+On many blockchains, every node processes every transaction, so adding nodes adds no capacity. Canton works differently.
 
-| Nodes | Peak payments per second | Per node |
-| --- | --- | --- |
-| 4 | 11,800 | 2,940 |
-| 8 | 23,200 (22,100 sustained) | 2,900 |
+<CardGroup cols={2}>
+  <Card title="Nodes do only their own work" icon="diagram-project">
+    A node processes the transactions of its own parties, not the whole network's. Spread the parties over more nodes, and the network handles more.
+  </Card>
 
-Doubling the nodes doubled the throughput. The synchronizer's machines were at about 25 to 30% of their CPU, so the nodes were the limit, not the synchronizer.
+  <Card title="A light synchronizer" icon="feather">
+    The synchronizer orders encrypted messages and collects confirmations. It doesn't run contracts or store their data, so it stays out of the way as load grows.
+  </Card>
 
-<Accordion title="Test conditions">
-  - Payments were grouped, with 400 in each ledger transaction. That is about 55 ledger transactions per second.
-  - The sender and receiver of each payment were on the same node.
-  - One operator ran the synchronizer, with one sequencer and one mediator. Traffic limits were lifted.
-  - Each node had 16 vCPUs, with its own PostgreSQL on the same machine.
-  - The nodes were standard Canton participants, with a minimal test token that follows the Canton token standard.
-</Accordion>
+  <Card title="Many payments, one transaction" icon="layer-group">
+    A single ledger transaction can settle a large group of payments, all or nothing.
+  </Card>
 
-<Note>
-  These are test results, not a service level. Your numbers depend on your contracts, hardware, and on how many organizations confirm each transaction. We measure your workload with you before you commit to a design.
-</Note>
+  <Card title="Dedicated capacity" icon="server">
+    You choose the machines, the traffic limits, and where everything runs. Nobody else's traffic slows you down.
+  </Card>
+</CardGroup>
 
-## What sets the speed
+## Ways to grow
 
-**Payments are not transactions.** A ledger transaction can carry one payment or hundreds. Grouping payments is the largest gain available.
-
-**Each transaction takes a fraction of a second or more.** The nodes involved must check and confirm it. In our tests, a single small transaction on one node typically took 0.2 to 0.7 seconds, depending on hardware and load.
-
-**More organizations in one transaction make it slower.** An atomic currency swap that three nodes had to confirm ran at about one seventh of the rate of the same swap on one node. Under the heaviest load we tried, it typically took 2.4 seconds.
-
-## How to scale
-
-| Step | What it does |
+| Step | What it gives you |
 | --- | --- |
-| **Group payments** | Puts many payments into one transaction. The Enterprise Wallet App does this with [auto-batch](/enterprise-wallet/app/auto-batch) |
-| **Submit in parallel** | Sends the next transaction without waiting for the last one. Split balances into several holdings, so that transactions don't compete for the same one |
-| **Use faster machines** | Raises the throughput of each node and lowers its latency |
-| **Add nodes** | Spreads parties and their load. In our tests, throughput grew in line with the number of nodes |
-| **Add synchronizers** | Gives separate workloads their own capacity, for example one for retail payments and one for securities. Contracts can [move between them](/private-subnets/architecture#bridge-to-the-global-synchronizer) |
-| **Net before settling** | Settles the difference between what parties owe each other, not each trade |
+| **Group payments** | More payments in each transaction. The Enterprise Wallet App does this with [auto-batch](/enterprise-wallet/app/auto-batch) |
+| **Submit in parallel** | Many transactions in progress at once. Balances are split into several holdings, so that transactions don't compete for the same one |
+| **Use larger machines** | More throughput and lower latency on each node |
+| **Add nodes** | More total capacity, as parties and their load spread out |
+| **Add synchronizers** | Separate capacity for separate workloads, for example one for retail payments and one for securities. Contracts can [move between them](/private-subnets/architecture#bridge-to-the-global-synchronizer) |
+| **Net before settling** | Fewer transfers. Only the difference between what parties owe each other is settled |
+
+Latency depends mostly on how many organizations must confirm a transaction, and on how far apart their nodes are. We design the contracts and the network so that each transaction involves only the organizations it needs.
 
 ## High-frequency trading
 
-High-frequency trading needs decisions in microseconds. A ledger that several organizations confirm takes a fraction of a second or more. So don't put each order on the ledger. **Match off the ledger, and settle on it.**
+A private subnet gives a trading venue fast, private, atomic settlement next to its own matching engine. **Orders match in memory. Results settle on the ledger.**
 
 ```mermaid
 flowchart LR
@@ -61,18 +54,16 @@ flowchart LR
 ```
 
 1. **Fund.** Traders lock assets for trading on the subnet.
-2. **Match.** The venue's engine matches orders in memory, at its own speed, and checks them against the locked balances.
-3. **Net.** Every few seconds, or at the interval you choose, trades are reduced to what each trader owes or receives.
+2. **Match.** The venue's engine matches orders in memory, at full speed, and checks them against the locked balances.
+3. **Net.** At the interval you choose, trades are reduced to what each trader owes or receives.
 4. **Settle.** The net amounts settle atomically on the subnet, delivery against payment.
 
-For example, 10,000 trades between 20 firms in two assets reduce to at most 20 net amounts for each asset.
+What this gives a venue:
 
-| | Where it happens | Typical time |
-| --- | --- | --- |
-| Order matching | The venue's engine | Set by the engine |
-| Settlement finality | The subnet | A fraction of a second to a few seconds, after the netting interval |
-
-This gives you the speed of a central engine without leaving settlement to end-of-day files. Between settlements, traders rely on the venue's engine and its records. A shorter interval reduces that exposure and puts more load on the ledger.
+- **Speed:** matching never waits for the ledger.
+- **Low ledger load:** many trades between the same firms become one net amount per firm and asset.
+- **Less settlement risk:** positions settle through the day, not in an end-of-day file. A shorter interval means less exposure between settlements.
+- **Privacy:** a firm's positions and settlements are not visible to its competitors on the ledger.
 
 <Info>
   The matching engine, the risk checks, and the rules for locking assets belong to the venue. Cantor8 provides the network and the settlement layer, and designs the connection with you.
@@ -80,14 +71,14 @@ This gives you the speed of a central engine without leaving settlement to end-o
 
 ## Plan your network
 
-To size a subnet, we need to know:
+Every network is sized for its workload. To start, tell us:
 
-- Payments or trades per second, on average and at peak
+- How many payments or trades you expect, on average and at peak
 - How many organizations confirm a typical transaction
 - How fast a payment must be final
 - How many organizations will run nodes, and where
 - Whether you need the Global Synchronizer
 
 <Card title="Talk to the C8 team" icon="envelope" href="mailto:info@cantor8.tech?subject=Private%20subnet">
-  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech) with these answers, and we'll plan a first setup with you.
+  Write to [**info@cantor8.tech**](mailto:info@cantor8.tech), and we'll plan a first setup with you.
 </Card>

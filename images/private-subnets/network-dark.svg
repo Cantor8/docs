@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="570" viewBox="0 0 1000 570" role="img" aria-labelledby="title desc">
+<title id="title">Your private Canton network</title><desc id="desc">Three organizations, Bank A, Bank B, and a token issuer, each run their own C8 node with Cantor8 products on top. All three nodes connect to one private synchronizer, which orders and confirms transactions but cannot read them. A node can also connect to the Global Synchronizer through an optional native bridge.</desc>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="arrowb" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M9 1 L2 5 L9 9" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<style>.flow{opacity:0;stroke-dasharray:0.1 200}@media (prefers-reduced-motion:no-preference){.flow{animation:flow 3.2s linear infinite}}@keyframes flow{0%{stroke-dashoffset:0;opacity:0}12%{opacity:1}60%{opacity:1}72%{stroke-dashoffset:-100;opacity:0}100%{stroke-dashoffset:-100;opacity:0}}</style>
+<rect width="1000" height="570" rx="20" fill="#0B1124"/>
+<text x="24" y="46" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="28" font-weight="650" text-anchor="start">Your private Canton network</text>
+<rect x="24" y="76" width="296" height="316" rx="14" fill="#111C35" stroke="#2A3D64"/>
+<g transform="translate(48,98) scale(1.083)" fill="none" stroke="#7F9AFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z"/></g>
+<text x="86" y="118" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="650" text-anchor="start">Bank A</text>
+<text x="48" y="144" fill="#A8B7DA" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Own node, own data, own keys</text>
+<rect x="48" y="168" width="248" height="68" rx="10" fill="#182744" stroke="#2A3D64"/>
+<g transform="translate(68.3,190.0) scale(1.000)" fill="none" stroke="#7F9AFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 0 1 0-4h13v4M3 5v14a2 2 0 0 0 2 2h15V7M16 14h.5"/></g>
+<text x="102.3" y="209.0" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="20" font-weight="600" text-anchor="start">Enterprise Wallet</text>
+<path d="M172 236 V280" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="48" y="280" width="248" height="84" rx="10" fill="#1E40CC"/>
+<g transform="translate(115.72999999999999,300.0) scale(1.000)" fill="none" stroke="#FFFFFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.5M6 17.5h.5"/></g>
+<text x="149.73" y="319.7" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="600" text-anchor="start">C8 node</text>
+<text x="172.0" y="344.0" fill="#D5DEFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Sees only its own business</text>
+<rect x="352" y="76" width="296" height="316" rx="14" fill="#111C35" stroke="#2A3D64"/>
+<g transform="translate(376,98) scale(1.083)" fill="none" stroke="#7F9AFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z"/></g>
+<text x="414" y="118" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="650" text-anchor="start">Bank B</text>
+<text x="376" y="144" fill="#A8B7DA" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Own node, own data, own keys</text>
+<rect x="376" y="168" width="248" height="68" rx="10" fill="#182744" stroke="#2A3D64"/>
+<g transform="translate(396.3,190.0) scale(1.000)" fill="none" stroke="#7F9AFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 0 1 0-4h13v4M3 5v14a2 2 0 0 0 2 2h15V7M16 14h.5"/></g>
+<text x="430.3" y="209.0" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="20" font-weight="600" text-anchor="start">Enterprise Wallet</text>
+<path d="M500 236 V280" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="376" y="280" width="248" height="84" rx="10" fill="#1E40CC"/>
+<g transform="translate(443.73,300.0) scale(1.000)" fill="none" stroke="#FFFFFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.5M6 17.5h.5"/></g>
+<text x="477.73" y="319.7" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="600" text-anchor="start">C8 node</text>
+<text x="500.0" y="344.0" fill="#D5DEFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Sees only its own business</text>
+<rect x="680" y="76" width="296" height="316" rx="14" fill="#111C35" stroke="#2A3D64"/>
+<g transform="translate(704,98) scale(1.083)" fill="none" stroke="#7F9AFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.1 10.4A6 6 0 1 1 10.3 18"/></g>
+<text x="742" y="118" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="650" text-anchor="start">Token issuer</text>
+<text x="704" y="144" fill="#A8B7DA" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Own node, own data, own keys</text>
+<rect x="704" y="168" width="248" height="68" rx="10" fill="#182744" stroke="#2A3D64"/>
+<g transform="translate(744.7,190.0) scale(1.000)" fill="none" stroke="#7F9AFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.1 10.4A6 6 0 1 1 10.3 18"/></g>
+<text x="778.7" y="209.0" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="20" font-weight="600" text-anchor="start">Token Factory</text>
+<path d="M828 236 V280" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="704" y="280" width="248" height="84" rx="10" fill="#1E40CC"/>
+<g transform="translate(771.73,300.0) scale(1.000)" fill="none" stroke="#FFFFFF" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.5M6 17.5h.5"/></g>
+<text x="805.73" y="319.7" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="600" text-anchor="start">C8 node</text>
+<text x="828.0" y="344.0" fill="#D5DEFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">Sees only its own business</text>
+<path d="M172 364 V452" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path class="flow" style="animation-delay:0s" pathLength="100" d="M172 364 V452" fill="none" stroke="#7F9AFF" stroke-width="6" stroke-linecap="round"/>
+<path d="M500 364 V452" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path class="flow" style="animation-delay:0.9s" pathLength="100" d="M500 364 V452" fill="none" stroke="#7F9AFF" stroke-width="6" stroke-linecap="round"/>
+<path d="M764 364 V422 H610 V452" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path class="flow" style="animation-delay:1.8s" pathLength="100" d="M764 364 V422 H610 V452" fill="none" stroke="#7F9AFF" stroke-width="6" stroke-linecap="round"/>
+<path d="M880 364 V452" fill="none" stroke="#7F9AFF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 7" marker-end="url(#arrow)"/>
+<rect x="24" y="452" width="640" height="92" rx="14" fill="#1B2D55" stroke="#2A3D64"/>
+<text x="344" y="493" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="22" font-weight="650" text-anchor="middle">Private synchronizer</text>
+<text x="344" y="520" fill="#A8B7DA" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Orders and confirms every transaction. Cannot read any of them.</text>
+<rect x="696" y="452" width="280" height="92" rx="14" fill="#0B1124" stroke="#2A3D64" stroke-dasharray="6 6"/>
+<text x="836" y="493" fill="#F3F6FF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="20" font-weight="600" text-anchor="middle">Global Synchronizer</text>
+<text x="836" y="520" fill="#A8B7DA" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Native bridge, when you want it</text>
+</svg>

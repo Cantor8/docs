@@ -14,9 +14,9 @@ icon: "arrows-rotate"
   [data-tf-diagram="dark"]:is(.dark *) { display: block; }
 `}</style>
 
-Day to day you do three things. You mint, burn, pause, and freeze through Token App. Holders transfer through their wallets and the public Registry.
+Day to day, you mint and burn through Token App, and holders transfer through their wallets and the public Registry. When you need to stop something, you pause or freeze with your admin party. [Compliance](/token-factory/compliance) covers that.
 
-A party you control authorizes each admin operation. Token App fetches the choice context from the Registry with its M2M credential, then submits on your participant. A holder's wallet fetches a public context and submits on the holder's participant. The Registry does not submit either one.
+A party you control authorizes each admin operation. For a mint or a burn, Token App fetches the choice context from the Registry with its M2M credential, then submits on your participant. A holder's wallet fetches a public context and submits on the holder's participant. The Registry does not submit either one.
 
 ## Issuance
 
@@ -26,7 +26,7 @@ A batch mint requires a mint delegation for every recipient. A single mint to an
 
 Burn the other way: the holder transfers to the treasury (immediately, if the treasury pre-approved incoming transfers), and you burn from the treasury. You can also burn a holder's balance directly. That burn is an issuer action. It is refused while the instrument is paused or the party is frozen. The compliance burn, which is available in those states, is a different action. [Compliance](/token-factory/compliance).
 
-Amounts use the instrument's decimals. An amount with more precision than the instrument allows is rejected.
+Amounts use the instrument's decimals. An amount with more precision than the instrument allows is rejected. Your admin can raise the decimals later, up to 10. Balances do not change, and pending transfers stay valid. Decimals cannot be lowered. Tell your venues when you raise them, because they may have stored the old value.
 
 <Info>
 Send a new `command_id` for each mint or burn. Reuse the same `command_id` only to retry a call whose result you did not see. The ledger treats that id as the same command, so the retry does not create a second mint.
@@ -101,7 +101,39 @@ A holding:
 
 `/status` is the monitor's last cycle. Per instrument it reports `total_supply` (spendable plus locked), `total_locked_supply`, `unique_holders`, `top_holder_share` (0 to 1), and `supply_concentration_hhi` (1.0 when one holder has the whole supply). `operational.monitor` reports the last success, its age, and the poll interval. An empty `tokens` object means monitoring is off. The field list is in [Observability](/token-factory/observability).
 
-Batch calls take `command_id`, `instrument_id`, and `entries` of `{ "party_id", "amount" }`. The response adds `entry_count`. A batch is one ledger transaction.
+Batch calls take `command_id`, `instrument_id`, and `entries` of `{ "party_id", "amount" }`. The calls across several instruments put `instrument_id` on each entry instead. The mint-and-burn call takes `mint_entries` and `burn_entries`. The response adds `entry_count`. A batch is one ledger transaction.
+
+When a call fails:
+
+| Status | Meaning |
+| --- | --- |
+| `400` | The request was refused: a bad amount, a recipient without a mint delegation, or an amount above the mint maximum |
+| `502` | The Registry or your participant returned an error, or could not be reached. The body carries the reason |
+| `504` | The outcome is not known yet. Retry with the same `command_id` |
+| `529` | The network is overloaded. Wait for the time in the `Retry-After` header |
+
+### Issuance cap
+
+By default, the issuer can mint any amount. An issuance cap sets the most that can ever be minted. The validator party sets it, so the issuer cannot raise it alone.
+
+- Burning does not free up room. The cap counts everything ever minted.
+- The cap can be raised or lowered, but not below what is already minted. It cannot be removed.
+- You can also set a maximum for one mint or one batch.
+
+You mint the same way with or without a cap. A mint above the cap fails: Token App returns a `502` with the Registry's reason. Two mints sent at the same moment can collide on a capped instrument. One goes through, and you send the other again.
+
+To see how much room is left, call the Registry with your M2M token:
+
+```bash
+curl -sS "$REGISTRY/api/$ORG/admin/v1/issuance-cap?instrumentId=TOKEN" \
+  -H "Authorization: Bearer $REGISTRY_TOKEN"
+```
+
+Cantor8 prepares the commands that set or change a cap. Pause the instrument while you add one.
+
+### Mint and burn from your own contracts
+
+The factory implements the Canton token standard's burn-mint interface, `splice-api-token-burn-mint-v1`. A bridge, or any Daml contract of yours, can mint and burn through it. The issuer and every recipient must authorize the call. Pause, freeze, decimals, and the cap apply as they do everywhere else.
 
 ## Transfers
 
@@ -124,21 +156,31 @@ The Registry base URL and the organization prefix are what Cantor8 publishes at 
 
 | Method and path                                                                    | Purpose                                                                 |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `GET /api/{prefix}/registry/metadata/v1/info`                                      | Registry identity                                                       |
-| `GET /api/{prefix}/registry/metadata/v1/instruments`                               | Instruments this Registry serves                                        |
+| `GET /api/{prefix}/registry/metadata/v1/info` | Registry identity. `adminId` is your admin party when all your instruments share one admin |
+| `GET /api/{prefix}/registry/metadata/v1/instruments` | Instruments this Registry serves, with decimals and total supply |
 | `GET /api/{prefix}/registry/metadata/v1/instruments/{id}`                          | One instrument                                                          |
 | `POST /api/{prefix}/registry/transfer-instruction/v1/transfer-factory`             | Prepare a transfer. v2 is the same surface at `.../v2/transfer-factory` |
 | `POST /api/{prefix}/registry/transfer-instruction/v1/{id}/choice-contexts/accept`  | Receiver accepts an offer. Also `reject` and `withdraw`                 |
 | `POST /api/{prefix}/registry/allocation-instruction/v1/allocation-factory`         | Prepare an allocation. v2 alongside                                     |
-| `POST /api/{prefix}/registry/allocations/v1/{id}/choice-contexts/execute-transfer` | Settle. Also `withdraw` and `cancel`                                    |
+| `POST /api/{prefix}/registry/allocations/v1/{id}/choice-contexts/execute-transfer` | Settle a v1 allocation. Also `withdraw` and `cancel` |
+| `POST /api/{prefix}/registry/allocation/v2/settlement-factory` | Settle v2 allocations, up to 100 in one transaction |
+| `POST /api/{prefix}/registry/allocations/v2/{id}/choice-contexts/withdraw` | Take back a v2 allocation. Also `cancel` |
 
 These routes are public. The live request and response shapes are the OpenAPI document at `/api-docs` on the Registry.
 
-A transfer is refused while the instrument is paused, while the instrument is marked non-transferable, or while either party is frozen. The check runs when the action executes, so a freeze applied after the offer was created still stops the accept.
+The Registry recounts `totalSupply` every five minutes, and `totalSupplyAsOf` says when. It is `null` when there is no recent count, so treat `null` as unknown, not as zero.
+
+<Warning>
+A wallet that prepares transactions for external signing must ask for hashing scheme v3: set `hashingSchemeVersion` to `HASHING_SCHEME_VERSION_V3` in the prepare request. The participant refuses transactions of these instruments under the default scheme. The [Enterprise Wallet](/enterprise-wallet/introduction) already does this.
+</Warning>
+
+A transfer is refused while the instrument is paused, while the instrument is marked non-transferable, or while either party is frozen. A freeze also cancels the pending transfers the frozen party has sent. [Compliance](/token-factory/compliance#funds-in-flight).
 
 ## Settlement
 
-An allocation locks the sender's holdings for a settlement: delivery versus payment, a swap, or any exchange where neither side wants to move first.
+An allocation locks the sender's holdings for a settlement: delivery versus payment, or any exchange where neither side wants to move first.
+
+The Registry supports both versions of the token standard. A v1 allocation moves one instrument from one sender to one receiver:
 
 | Step     | Who                                                    | Result                                                      |
 | -------- | ------------------------------------------------------ | ----------------------------------------------------------- |
@@ -148,12 +190,40 @@ An allocation locks the sender's holdings for a settlement: delivery versus paym
 | Cancel   | The executor, with the parties the settlement requires | Locked holdings return toward the sender, subject to freeze |
 | Withdraw | Sender, after the deadline                             | The sender takes the locked amount back, subject to freeze  |
 
-The executor is the party the sender named to complete or cancel. It can be one of the two sides or a third party.
+The executor is the party the sender named to complete or cancel. It can be one of the two sides or a third party. It must be a [freeze reader](/token-factory/compliance#freeze-readers) of the instrument, or the ledger refuses the settlement.
 
-While the sender is frozen, the locked amount stays locked. The sender cannot withdraw it, and a cancel that would return it to the sender is refused. The validator proposes a seizure, and Token App submits the admin's approval. [Compliance](/token-factory/compliance).
+A v2 allocation does more:
+
+- one settlement can have many legs, across several of your instruments
+- the receiver can allocate too, without locking anything
+- the sender can commit, which means only the executor can release the funds
+- one allocation can settle several times, with new funding each round
+
+The executor settles v2 allocations together through the settlement factory. All legs move in one transaction, or none do.
+
+<Note>
+Give every v2 allocation a settlement deadline. Without one, the funds stay locked until the allocation is settled, withdrawn, or cancelled.
+</Note>
+
+While the sender is frozen, neither side can release the locked amount. Your admin can return a v1 allocation to the sender. You can also seize the locked amount of either version together with the validator. [Compliance](/token-factory/compliance#funds-in-flight).
 
 ## Several instruments
 
 One factory and one Token App serve every instrument of the same admin. A new instrument is an agreed record, a signed addition, a listing Cantor8 adds on the Registry, and one more entry in Token App's `config.instruments`. The same mint API takes the new `instrument_id`.
 
 Retiring an instrument pauses it first. The ticker stays reserved for that admin and drops out of the active public list.
+
+## Check who has vetted a release
+
+A transaction fails when a participant involved in it has not vetted the package it uses. Before you rely on a new release, ask the Registry who has it:
+
+```bash
+curl -sS "$REGISTRY/api/$ORG/admin/v1/vetting/missing?package=c8-token-rules-v1&version=<version>" \
+  -H "Authorization: Bearer $REGISTRY_TOKEN"
+```
+
+The response lists the participants that have an older version but not this one, and `vettedCount`, the number that already have it. `GET /api/{prefix}/admin/v1/vetting?package=c8-token-rules-v1` lists every participant with its versions.
+
+- A participant that has never vetted the package does not appear in either list.
+- If `vettedCount` is 0, check the package name and the version before you act on the list.
+- Answers are cached for five minutes.

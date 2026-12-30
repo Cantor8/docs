@@ -23,7 +23,9 @@ You should be able to answer each line from your own design. A blank answer is t
 | Is the instrument on the public synchronizer or a private one?                                                   | Private synchronizers do not pay featured-app rewards by themselves. [Rewards](/token-factory/rewards)            |
 | Which API is on the internet?                                                                                    | The Registry public API. Token App stays on your network. [Authentication](/token-factory/authentication)         |
 | What has to be true before a holder can receive a transfer?                                                      | Their participant has vetted the suite DAR. They need a mint delegation only if you mint to them directly |
-| How do you stop the instrument on the day you need to?                                                           | Pause or freeze through Token App. The Registry returns the context. [Compliance](/token-factory/compliance)      |
+| How do you stop the instrument on the day you need to? | Pause or freeze with your admin party. The Registry returns the context, and you submit it. [Compliance](/token-factory/compliance) |
+| Should there be a limit on how much can be minted? | Optional. The validator party sets an [issuance cap](/token-factory/operations#issuance-cap) |
+| Who will settle trades of the instrument? | Each executor must be a [freeze reader](/token-factory/compliance#freeze-readers) |
 | How do you know it is healthy?                                                                                   | Token App `/healthz`, the monitor timestamp, and the alerts in [Observability](/token-factory/observability)      |
 
 ## What you deploy
@@ -51,7 +53,7 @@ The sequence is [Launch](/token-factory/launch). It is done when all of these ar
 - [ ] Token App is ready on `/healthz`, as one replica, with authentication on.
 - [ ] A mint to the treasury is visible in Token App's mint history and in the supply gauge.
 - [ ] A wallet-style transfer between two parties completes through the public Registry.
-- [ ] A pause and an unpause have gone through Token App, on a test network or a test instrument.
+- [ ] Your admin has paused and unpaused, on a test network or a test instrument.
 
 ## Bring this to the first working session
 
